@@ -1,0 +1,37 @@
+=== 1. The model, freshly built by our code (agent/model.py) ===
+torch 2.15.0, device mps
+Policy() parameters: 847,619
+
+=== 2. File hashes of the shipped checkpoints (SHA-256) ===
+checkpoints/bc/final.pt
+  8fe4c4f01e7822a5cfdc8f3f17bac1f5b94845253f1c9d28d393c7abcc7d6774   matches manifest.json: True
+checkpoints/ppo/final.pt
+  8c972f04998750251b934cc3518f9fde24dad25b41dc3c3c4629bdafdfee95ed   matches manifest.json: True
+
+=== 3. Where the checkpoints come from (weights only, no games) ===
+tensors 73, parameters in checkpoints/bc/final.pt: 847,619
+bc/final.pt weights identical to bc/epoch04.pt:   True
+ppo/final.pt weights identical to ppo/epoch14.pt: True
+L2 distance from bc/final.pt to a fresh random Policy built with torch.manual_seed(s):
+  seed 0:   17.22   <- seed 0 is the seed agent/train_bc.py sets before building the model
+  seed 1:  157.45
+  seed 2:  157.17
+  seed 3:  159.12
+value head (16,641 parameters, not trained by imitation) bit-identical to the seed-0 random init: True
+parameters that differ between the seed-0 random init and bc/final.pt: 830,722 of 847,619
+L2 distance bc/final.pt -> ppo/final.pt: 0.698
+
+=== 4. QUICK checks: 100 games each vs the simulator's built-in bot, same deck, 4 workers ===
+(small sample, roughly +/-10 points; policy sampling is random, so repeat runs differ by a few games)
+  fresh random-init Policy (seed 4939)     0 wins / 100  = 0%   crowns 0.12-2.46   cards/game 22.1   (8s)
+  after imitation  (bc/final.pt)          36 wins / 100  = 36%   crowns 0.41-0.76   cards/game 32.5   (11s)
+  after PPO        (ppo/final.pt)         44 wins / 100  = 44%   crowns 0.49-0.64   cards/game 30.8   (11s)
+  no model: uniformly random legal moves   1 wins / 100  = 1%   (1s)
+
+=== 5. The real result: 1,000 games per number (runs/final_eval.json, logs/final_eval.log) ===
+  bc_epoch4  bot deck = default  46.7%
+  ppo_final  bot deck = default  51.7%
+  bc_epoch4  bot deck = random   61.7%
+  ppo_final  bot deck = random   66.9%
+
+done in 31s

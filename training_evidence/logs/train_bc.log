@@ -1,0 +1,11 @@
+generating BC data from 20000 teacher games…
+  [default] 10000 games, 54s
+  [random] 10000 games, 148s
+dataset: 1,376,485 samples (601,200 plays) from 20000 games -> /Users/reegankumaran/Project/VIT/cr-agent/data/bc_20000.npz
+Policy params: 847,619 (random init), device=mps
+epoch 0 (random init): win 0.0%  cards/game 23.5
+epoch 1: loss 2.802 (gate 0.215 tile 2.587) val 1.356 gate_acc 0.949 tile_acc 0.564 within1 0.842 | win 46.0% draw 0.0% cards/game 33.3 | 669s
+epoch 2: loss 1.127 (gate 0.115 tile 1.011) val 1.121 gate_acc 0.958 tile_acc 0.613 within1 0.877 | win 42.5% draw 0.5% cards/game 31.3 | 777s
+epoch 3: loss 0.846 (gate 0.088 tile 0.757) val 1.061 gate_acc 0.958 tile_acc 0.646 within1 0.903 | win 44.0% draw 0.5% cards/game 31.1 | 868s
+epoch 4: loss 0.716 (gate 0.073 tile 0.643) val 0.613 gate_acc 0.974 tile_acc 0.763 within1 0.914 | win 50.0% draw 0.0% cards/game 31.6 | 776s
+epoch 5: loss 0.602 (gate 0.061 tile 0.541) val 0.575 gate_acc 0.976 tile_acc 0.777 within1 0.917 | win 38.0% draw 0.0% cards/game 31.3 | 926s

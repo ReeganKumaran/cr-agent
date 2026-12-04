@@ -1,0 +1,29 @@
+| File | Bytes | Modified (local) | SHA-256 (first 16 hex; full value in manifest.json) |
+|---|---:|---|---|
+| `data/bc_20000.npz` | 1,512,757,987 | 2026-12-04 17:24:34 | `6e1fce12b6e7e988` |
+| `checkpoints/bc/epoch01.pt` | 3,414,792 | 2026-12-04 17:36:02 | `89966afa7c6a18a7` |
+| `checkpoints/bc/epoch02.pt` | 3,414,792 | 2026-12-04 17:49:22 | `a7c82bb3fe3ce6bc` |
+| `checkpoints/bc/epoch03.pt` | 3,414,792 | 2026-12-04 18:04:19 | `51d9540d29043187` |
+| `checkpoints/bc/epoch04.pt` | 3,414,792 | 2026-12-04 18:17:37 | `8fe4c4f01e7822a5` |
+| `checkpoints/bc/epoch05.pt` | 3,414,792 | 2026-12-04 18:33:35 | `514fb863cfae3176` |
+| `checkpoints/bc/final.pt` | 3,414,792 | 2026-12-04 18:42:43 | `8fe4c4f01e7822a5` |
+| `checkpoints/ppo/epoch01.pt` | 3,414,792 | 2026-12-04 19:55:43 | `6196c24459c83da8` |
+| `checkpoints/ppo/epoch02.pt` | 3,414,792 | 2026-12-04 19:57:06 | `411a477f79442660` |
+| `checkpoints/ppo/epoch03.pt` | 3,414,792 | 2026-12-04 19:58:43 | `dfe91f340a006831` |
+| `checkpoints/ppo/epoch04.pt` | 3,414,792 | 2026-12-04 20:00:19 | `9eb60785c59cd6b6` |
+| `checkpoints/ppo/epoch05.pt` | 3,414,792 | 2026-12-04 20:01:56 | `a22b0a7f440e59f0` |
+| `checkpoints/ppo/epoch06.pt` | 3,414,792 | 2026-12-04 20:03:33 | `96f1686ed0d6ec5e` |
+| `checkpoints/ppo/epoch07.pt` | 3,414,792 | 2026-12-04 20:05:11 | `d9785b5d7820145e` |
+| `checkpoints/ppo/epoch08.pt` | 3,414,792 | 2026-12-04 20:06:48 | `a0c879ea4831a446` |
+| `checkpoints/ppo/epoch09.pt` | 3,414,792 | 2026-12-04 20:08:31 | `abda1875e37c1995` |
+| `checkpoints/ppo/epoch10.pt` | 3,414,792 | 2026-12-04 20:10:15 | `17d375438feb2011` |
+| `checkpoints/ppo/epoch11.pt` | 3,414,792 | 2026-12-04 20:12:04 | `5f76bb9b3b11f986` |
+| `checkpoints/ppo/epoch12.pt` | 3,414,792 | 2026-12-04 20:13:49 | `f31aef5bc83a460e` |
+| `checkpoints/ppo/epoch13.pt` | 3,414,792 | 2026-12-04 20:15:31 | `9acf7dcdf02c59db` |
+| `checkpoints/ppo/epoch14.pt` | 3,414,792 | 2026-12-04 20:17:14 | `9fa186f62802d035` |
+| `checkpoints/ppo/final.pt` | 3,410,730 | 2026-12-04 20:17:34 | `8c972f0499875025` |
+| `logs/train_bc.log` | 1,041 | 2026-12-04 18:34:17 | `28370919c32ace31` |
+| `logs/train_ppo.log` | 2,461 | 2026-12-04 20:17:34 | `70ba25a703eb6d34` |
+| `logs/final_eval.log` | 642 | 2026-12-04 20:47:57 | `e5794d1a988a263e` |
+| `runs/metrics.jsonl` | 47,562 | 2026-12-04 20:17:34 | `4244e91f31d9db3b` |
+| `runs/final_eval.json` | 203 | 2026-12-04 20:47:57 | `2f46e5641b0a4288` |

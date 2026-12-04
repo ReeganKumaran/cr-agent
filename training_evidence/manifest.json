@@ -1,0 +1,451 @@
+{
+ "generated": "2026-12-04T22:55:40+05:30",
+ "note": "Paths are relative to the repo root. mtime is local time. SHA-256 of the full file. File times can be changed by anyone with access to the machine; they are supporting detail, not proof.",
+ "torch_version": "2.15.0",
+ "dataset": {
+  "path": "data/bc_20000.npz",
+  "size_bytes": 1512757987,
+  "mtime": "2026-12-04T17:24:34+05:30",
+  "sha256": "6e1fce12b6e7e98894dac9afbb559a172de99072d4ad0a1766ecfd1d580b92cb",
+  "arrays": [
+   {
+    "name": "obs",
+    "shape": [
+     1376485,
+     399
+    ],
+    "dtype": "float16",
+    "bytes": 1098435158
+   },
+   {
+    "name": "mask",
+    "shape": [
+     1376485,
+     289
+    ],
+    "dtype": "uint8",
+    "bytes": 397804293
+   },
+   {
+    "name": "act",
+    "shape": [
+     1376485
+    ],
+    "dtype": "int64",
+    "bytes": 11012008
+   },
+   {
+    "name": "w",
+    "shape": [
+     1376485
+    ],
+    "dtype": "float32",
+    "bytes": 5506068
+   }
+  ],
+  "samples": 1376485,
+  "card_plays": 601200,
+  "wait_samples": 775285
+ },
+ "checkpoints": [
+  {
+   "path": "checkpoints/bc/epoch01.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T17:36:02+05:30",
+   "sha256": "89966afa7c6a18a7a05f56085b326489dea0c6c9dc2daca5785740550de625e4",
+   "meta": {
+    "phase": "bc",
+    "epoch": 1
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/bc/epoch02.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T17:49:22+05:30",
+   "sha256": "a7c82bb3fe3ce6bcf232b7c8df18fd635d2f83001b1516e699d7e9c785c0300e",
+   "meta": {
+    "phase": "bc",
+    "epoch": 2
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/bc/epoch03.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T18:04:19+05:30",
+   "sha256": "51d9540d29043187ceb2c76d647357ff2e65da2b8a4364fdecbe7475ce898893",
+   "meta": {
+    "phase": "bc",
+    "epoch": 3
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/bc/epoch04.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T18:17:37+05:30",
+   "sha256": "8fe4c4f01e7822a5cfdc8f3f17bac1f5b94845253f1c9d28d393c7abcc7d6774",
+   "meta": {
+    "phase": "bc",
+    "epoch": 4
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/bc/epoch05.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T18:33:35+05:30",
+   "sha256": "514fb863cfae31767276c3f66ab7fb902b447befdacc098e78596fb46afb6cf6",
+   "meta": {
+    "phase": "bc",
+    "epoch": 5
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/bc/final.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T18:42:43+05:30",
+   "sha256": "8fe4c4f01e7822a5cfdc8f3f17bac1f5b94845253f1c9d28d393c7abcc7d6774",
+   "meta": {
+    "phase": "bc",
+    "epoch": 4
+   },
+   "tensors": 73,
+   "parameters": 847619,
+   "weights_identical_to": [
+    "checkpoints/bc/epoch04.pt"
+   ]
+  },
+  {
+   "path": "checkpoints/ppo/epoch01.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T19:55:43+05:30",
+   "sha256": "6196c24459c83da8f87ec5f58c1513a47af14e26968b3513e6836d53a1346df0",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 1
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch02.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T19:57:06+05:30",
+   "sha256": "411a477f79442660fc1cefeb49cde09abbd1090e3488d3514e28dbba6aa67dc7",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 2
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch03.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T19:58:43+05:30",
+   "sha256": "dfe91f340a006831350e777f8234bc89250e627aa01f5f5c57fd7d0fc387a90e",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 3
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch04.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:00:19+05:30",
+   "sha256": "9eb60785c59cd6b626e89b1f3d1eede1015a8bd762d34f049f548f4cf136ea96",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 4
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch05.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:01:56+05:30",
+   "sha256": "a22b0a7f440e59f0c1ce26ddcd59c06864737bacfa8a0a6201b810b47212fe8b",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 5
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch06.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:03:33+05:30",
+   "sha256": "96f1686ed0d6ec5e0d0fc93688130c36a2851c7ee6ac449705de3247916b3d82",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 6
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch07.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:05:11+05:30",
+   "sha256": "d9785b5d7820145e292d6edd3de6bc2f5ea50c9306c371d8519029325e3807be",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 7
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch08.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:06:48+05:30",
+   "sha256": "a0c879ea4831a446c80d2c9fa0454e53bcaf574e8b412aafd2f492c34cb613fb",
+   "meta": {
+    "phase": "ppo-bot",
+    "epoch": 8
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch09.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:08:31+05:30",
+   "sha256": "abda1875e37c19950a183e77bcbe2060525a2c47a9015a9a00da3b3f2e55fa02",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 9
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch10.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:10:15+05:30",
+   "sha256": "17d375438feb20110db79665322dba8077697c1ceb0fcaf92625879628f512b8",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 10
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch11.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:12:04+05:30",
+   "sha256": "5f76bb9b3b11f9869d81b234005ead20d0d89e57a67ae0b2c6fa02fd7cfc71e9",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 11
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch12.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:13:49+05:30",
+   "sha256": "f31aef5bc83a460eb7d9ef6601b5d26e8274675c6ca0fe25fe0f31ca9a900d6d",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 12
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch13.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:15:31+05:30",
+   "sha256": "9acf7dcdf02c59dbf928e593aa990341272f5e99deb704b3e94c6509550f0019",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 13
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/epoch14.pt",
+   "size_bytes": 3414792,
+   "mtime": "2026-12-04T20:17:14+05:30",
+   "sha256": "9fa186f62802d0352f7c02932f722e8a2e762bb46189884574e8c311c011cc84",
+   "meta": {
+    "phase": "ppo-selfplay",
+    "epoch": 14
+   },
+   "tensors": 73,
+   "parameters": 847619
+  },
+  {
+   "path": "checkpoints/ppo/final.pt",
+   "size_bytes": 3410730,
+   "mtime": "2026-12-04T20:17:34+05:30",
+   "sha256": "8c972f04998750251b934cc3518f9fde24dad25b41dc3c3c4629bdafdfee95ed",
+   "meta": {
+    "phase": "ppo",
+    "epoch": 14
+   },
+   "tensors": 73,
+   "parameters": 847619,
+   "weights_identical_to": [
+    "checkpoints/ppo/epoch14.pt"
+   ]
+  }
+ ],
+ "logs": [
+  {
+   "path": "logs/train_bc.log",
+   "size_bytes": 1041,
+   "mtime": "2026-12-04T18:34:17+05:30",
+   "sha256": "28370919c32ace3178725937d8f48b1dd250664eb7fe48625a492c02d4423eea"
+  },
+  {
+   "path": "logs/train_ppo.log",
+   "size_bytes": 2461,
+   "mtime": "2026-12-04T20:17:34+05:30",
+   "sha256": "70ba25a703eb6d34e0bbadd4223e35f1213fbbd3303ae1d5930a4454a42a3817"
+  },
+  {
+   "path": "logs/final_eval.log",
+   "size_bytes": 642,
+   "mtime": "2026-12-04T20:47:57+05:30",
+   "sha256": "e5794d1a988a263eadc66d1d38430fbc260af65c510db6879edd727e387b94c2"
+  },
+  {
+   "path": "runs/metrics.jsonl",
+   "size_bytes": 47562,
+   "mtime": "2026-12-04T20:17:34+05:30",
+   "sha256": "4244e91f31d9db3b70576a0a64ffeb7635a8809fb130bcd0f56794ea158d7c2d"
+  },
+  {
+   "path": "runs/final_eval.json",
+   "size_bytes": 203,
+   "mtime": "2026-12-04T20:47:57+05:30",
+   "sha256": "2f46e5641b0a4288bd03d5b2385d3cccdcb70e3f0a24c9f8a9fc2344e93b95a4"
+  }
+ ],
+ "weight_checks": {
+  "fresh_policy_parameters": 847619,
+  "value_head_parameters": 16641,
+  "l2_between_fresh_inits_seed1_seed2": 159.145,
+  "value_head_bit_identical_seed0_init_vs_bc_final": true,
+  "parameters_differing_seed0_init_vs_bc_final": 830722,
+  "init_note": "init = torch.manual_seed(s); Policy() on CPU. train_bc.py calls torch.manual_seed(0) before Policy(). The epoch-0 weights were not saved, so seed 0 is a reconstruction of the starting point, not a saved file.",
+  "seed_fingerprint": [
+   {
+    "seed": 0,
+    "l2_init_to_bc_final": 17.215,
+    "l2_init_to_ppo_final": 17.22,
+    "correlation_with_bc_final": 0.9891,
+    "init_l2_norm": 116.582
+   },
+   {
+    "seed": 1,
+    "l2_init_to_bc_final": 157.452,
+    "l2_init_to_ppo_final": 157.452,
+    "correlation_with_bc_final": 0.092,
+    "init_l2_norm": 117.427
+   },
+   {
+    "seed": 2,
+    "l2_init_to_bc_final": 157.171,
+    "l2_init_to_ppo_final": 157.171,
+    "correlation_with_bc_final": 0.0864,
+    "init_l2_norm": 116.297
+   },
+   {
+    "seed": 3,
+    "l2_init_to_bc_final": 159.12,
+    "l2_init_to_ppo_final": 159.119,
+    "correlation_with_bc_final": 0.0703,
+    "init_l2_norm": 117.125
+   },
+   {
+    "seed": 4,
+    "l2_init_to_bc_final": 158.728,
+    "l2_init_to_ppo_final": 158.727,
+    "correlation_with_bc_final": 0.0717,
+    "init_l2_norm": 116.726
+   },
+   {
+    "seed": 5,
+    "l2_init_to_bc_final": 156.389,
+    "l2_init_to_ppo_final": 156.389,
+    "correlation_with_bc_final": 0.0893,
+    "init_l2_norm": 115.507
+   }
+  ],
+  "per_group_relative_change": [
+   {
+    "group": "Embeddings (cards, sides, slots, tiles)",
+    "parameters": 84736,
+    "init_to_bc_pct": 10.13,
+    "bc_to_ppo_pct": 0.153
+   },
+   {
+    "group": "Input layers",
+    "parameters": 2176,
+    "init_to_bc_pct": 10.3,
+    "bc_to_ppo_pct": 0.074
+   },
+   {
+    "group": "Transformer layer 1",
+    "parameters": 198272,
+    "init_to_bc_pct": 24.71,
+    "bc_to_ppo_pct": 0.437
+   },
+   {
+    "group": "Transformer layer 2",
+    "parameters": 198272,
+    "init_to_bc_pct": 22.34,
+    "bc_to_ppo_pct": 0.714
+   },
+   {
+    "group": "Transformer layer 3",
+    "parameters": 198272,
+    "init_to_bc_pct": 21.39,
+    "bc_to_ppo_pct": 0.87
+   },
+   {
+    "group": "Card / wait head (+ final norm)",
+    "parameters": 16897,
+    "init_to_bc_pct": 31.69,
+    "bc_to_ppo_pct": 0.709
+   },
+   {
+    "group": "Tile head",
+    "parameters": 132353,
+    "init_to_bc_pct": 34.42,
+    "bc_to_ppo_pct": 0.784
+   },
+   {
+    "group": "Value head",
+    "parameters": 16641,
+    "init_to_bc_pct": 0.0,
+    "bc_to_ppo_pct": 8.463
+   }
+  ],
+  "l2_bc_final_to_ppo_final": 0.698,
+  "tensors_changed_in_ppo_epoch01_vs_bc_final": [
+   "value_head.0.bias",
+   "value_head.0.weight",
+   "value_head.2.bias",
+   "value_head.2.weight"
+  ]
+ }
+}

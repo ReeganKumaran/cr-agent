@@ -1,0 +1,8 @@
+{
+ "bc_epoch4|default": 0.46699999999999997,
+ "bc_epoch4|random": 0.617,
+ "ppo_final|default": 0.517,
+ "ppo_final|random": 0.669,
+ "ppo_epoch12|default": 0.5599999999999999,
+ "ppo_epoch12|random": 0.64
+}

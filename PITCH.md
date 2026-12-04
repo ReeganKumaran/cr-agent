@@ -51,7 +51,7 @@ Four: the real phone. A video stream shows us the phone screen. We read the elix
 
 - **"Is any part pre-trained?"** "The game-playing model is not. It starts from random weights and learns only in the simulator."
 - **"Did you write the simulator?"** "No. It is a third-party open-source clone, and we use it unmodified. Our work is the bridge, the model, the training, and everything on the phone side."
-- **"Why is the gain from reinforcement learning small?"** "We had a few hours of training on one laptop. It adds about 5 points over imitation. With more training time we expect more."
+- **"Why is the gain from reinforcement learning small?"** "All the training fits in about an hour and a half on one laptop: 67 minutes of imitation and 18 minutes of reinforcement learning. That adds about 5 points over imitation. With more training time we expect more."
 - **"How does it know where to tap?"** "We calibrate the screen once. The arena is 18 by 32 tiles, and each tile maps to a pixel on the phone."
 - **"Is this allowed?"** "Automation can break the game's terms, so we only use Training Camp on a secondary account. It never plays ranked matches. The Start match button refuses to press Battle."
 - **"How does it do on the real phone?"** "Two wins and two losses. It won the tutorial 3 to 0, then lost twice to the Training Camp trainer, 1 to 2 and 0 to 3, because it could not see enemy troops and never defended. We added enemy detection from the level badges, and the next match it won 3 to 1. Since then it has won one more, 2 to 0, and lost one, 0 to 1."

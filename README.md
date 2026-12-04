@@ -73,10 +73,8 @@ play/wait vs card decoding. No code or weights from it are used.
 - **Elixir**: purple-pixel fraction along the calibrated bar.
 - **Hand**: template matching against crops you capture once (`live/capture_templates.py`).
 - **Next card**: inferred from your 8-card deck and the play cycle.
-- **Units**: a **YOLOv8n detector**, trained on a Roboflow Clash Royale dataset (`live/train_yolo.py`).
-  - This is a **perception model** (pixels → boxes). It makes no decisions.
-  - By default it starts from Ultralytics' COCO-pretrained `yolov8n.pt` (generic object detection). `--init scratch` trains it from random weights instead.
-- **Enemy troops without the detector**: until that detector is trained, enemy troop positions are read from their crimson level badges (`detect_badges`). This gives positions only, not troop types, and our own troops are not seen.
+- **Enemy troops**: positions are read from the crimson level badge above each enemy troop (`detect_badges`, a colour rule, not a trained model). This gives positions only, not troop types, and our own troops are not seen.
+- **No trained detector yet**: `live/train_yolo.py` can train an optional YOLOv8n screen detector on a Roboflow dataset (starting from Ultralytics' COCO weights, or from random weights with `--init scratch`). It has not been run, and no detector weights exist in this project. It would be a perception model (pixels → boxes) and would make no decisions.
 - **Tower HP**: rough, from the width of the coloured health bar. A destroyed princess tower is detected when its roof colour disappears.
 
 ### On the phone so far
