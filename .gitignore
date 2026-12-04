@@ -31,3 +31,4 @@ runs/live.pid
 runs/final_eval.json
 deck_assets/
 !training_evidence/logs/
+.~lock.*#

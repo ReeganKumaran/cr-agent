@@ -225,6 +225,15 @@ class Perceiver:
         if hud and not self.units.ok:
             # no trained detector: enemy troops from their crimson level badges (positions only)
             units = [dict(u, label="enemy troop") for u in detect_badges(img, cal) if u["side"] == "enemy"][:40]
+            # The badge gives a position but not the troop type. Reported as Knights, any 3-4 troops
+            # look worth a Fireball and the policy burns ~30% of its elixir on spells against cheap
+            # goblins. So: report a cheap ground troop, unless 5+ are bunched within 2.5 tiles, where
+            # a spell really is a good trade.
+            if units:
+                pts = np.array([(u["x"], u["y"]) for u in units])
+                for u in units:
+                    close = int((np.hypot(pts[:, 0] - u["x"], pts[:, 1] - u["y"]) <= 2.5).sum()) - 1
+                    u["card"] = "knight" if close >= 4 else "skeletons"
         if hud:
             now = time.time()
             for side in ("my", "enemy"):

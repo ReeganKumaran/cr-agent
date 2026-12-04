@@ -62,6 +62,8 @@ def draw_intent(img, cal, action, p, card, conf, lat_ms, dry):
 
 
 STREAM_PORT = 8502
+# phone-deck card -> the training-deck card the policy should be shown in its place
+HAND_ALIAS = {"minions": "baby-dragon"}
 
 
 class Streamer:
@@ -257,8 +259,12 @@ def main():
             ready = in_battle and any(c is not None for c in p["hand"])
             obs_t = mask_t = None
             if ready:
-                obs = build_obs(p)
-                mask = build_mask(obs)
+                mask = build_mask(build_obs(p))  # what is legal and affordable comes from the real cards
+                # A card the policy never held in training has an untrained embedding. Show it the
+                # closest card it did train with instead (same slot, same legal moves).
+                seen = {c for c in p["hand"] if c}
+                alias = {k: v for k, v in HAND_ALIAS.items() if v not in seen}
+                obs = build_obs(dict(p, hand=[alias.get(c, c) for c in p["hand"]], next_card=alias.get(p["next_card"], p["next_card"])))
                 obs_t, mask_t = torch.from_numpy(obs)[None], torch.from_numpy(mask)[None]
                 a_t, q, c = policy.act(obs_t, mask_t, **EVAL_TEMPS)
                 action, probs, conf = int(a_t[0]), q[0].numpy(), float(c[0])
