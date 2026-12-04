@@ -87,5 +87,7 @@
  ],
  "ckpt": "checkpoints/ppo/final.pt",
  "deck": "auto",
- "note": "Device-specific (Redmi 13 5G, 1080x2460). Template images live in templates/ui/ (not tracked)."
+ "note": "Device-specific (Redmi 13 5G, 1080x2460). Template images live in templates/ui/ (not tracked).",
+ "reserve": 3,
+ "reserve_note": "Hand-written guard on top of the model (not learned): keep 3 elixir after a play unless an enemy is near my towers, 4+ enemies are on my side, or elixir is nearly full. Set to 0 to turn off."
 }

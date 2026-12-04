@@ -181,6 +181,9 @@ def main():
     ap.add_argument("--capture", default="auto")
     ap.add_argument("--min-interval", type=float, default=0.5)
     ap.add_argument("--tap-gap", type=float, default=0.08, help="seconds between the card tap and the tile tap")
+    ap.add_argument("--reserve", type=float, default=0.0,
+                    help="hand-written guard, not learned: keep this much elixir after a play unless it is an emergency "
+                         "(enemy within reach of my towers, 4+ enemies on my side, or elixir nearly full). 0 = off")
     a = ap.parse_args()
 
     print("REMINDER: Training Camp / Friendly Battles only, on a secondary account. Automation can break Supercell's ToS.")
@@ -262,10 +265,17 @@ def main():
             t_model = time.perf_counter()
             tapped = False
             skip_reason = None
+            on_my_half = [u["y"] for u in p["units"] if u["side"] == "enemy" and u["y"] > 16.5]
+            n_enemy_my_half, deepest_enemy = len(on_my_half), max(on_my_half, default=0.0)
             if action > 0:
                 slot, t = (action - 1) // TILES, (action - 1) % TILES
                 card = p["hand"][slot]
-                if time.time() - last_action_t < a.min_interval:
+                # The policy answers every enemy on its side the moment it can afford a card, which
+                # leaves it with no elixir when a real push arrives. Optional guard: keep a reserve.
+                emergency = deepest_enemy >= 21.0 or n_enemy_my_half >= 4 or p["elixir"] >= 9.5
+                if a.reserve > 0 and not emergency and p["elixir"] - CARD_META[card]["cost"] < a.reserve:
+                    skip_reason = f"keeping {a.reserve:g} elixir in reserve"
+                elif time.time() - last_action_t < a.min_interval:
                     skip_reason = "min-interval"
                 elif paused:
                     skip_reason = "paused"
@@ -291,6 +301,7 @@ def main():
                 "tile": [((action - 1) % TILES) % COLS, ((action - 1) % TILES) // COLS] if action else None,
                 "p_play": float(1 - probs[0]), "tile_conf": conf, "elixir": p["elixir"], "hand": p["hand"],
                 "units": len(p["units"]), "tapped": tapped, "dry_run": a.dry_run, "skip": skip_reason,
+                "enemy_my_half": n_enemy_my_half, "enemy_deepest_row": round(deepest_enemy, 1),
                 "in_battle": in_battle, "screen": "battle" if in_battle else "dialog" if scr["dialog"] else "arena, no cards" if scr["arena"] else "not in a battle",
                 "latency_ms": {"capture": (t_cap - t0) * 1000, "perceive": (t_per - t_cap) * 1000,
                                "model": (t_model - t_per) * 1000, "act": (t_end - t_model) * 1000, "total": lat},

@@ -84,7 +84,7 @@ def start_agent(cfg, serial, dry_run):
     if not (ROOT / ckpt).exists():
         ckpt = "checkpoints/bc/final.pt"
     cmd = [sys.executable, "-u", "-m", "live.play", "--ckpt", ckpt, "--no-window", "--serial", serial,
-           "--deck", cfg.get("deck", "auto"), "--dismiss-tutorial"] + (["--dry-run"] if dry_run else [])
+           "--deck", cfg.get("deck", "auto"), "--dismiss-tutorial", "--reserve", str(cfg.get("reserve", 0))] + (["--dry-run"] if dry_run else [])
     (ROOT / "logs").mkdir(exist_ok=True)
     log = open(ROOT / "logs" / "live_auto.log", "a")
     proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
