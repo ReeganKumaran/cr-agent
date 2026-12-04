@@ -37,7 +37,7 @@ Four: the real phone. A video stream shows us the phone screen. We read the elix
 
 ## 5. Results (20 seconds)
 
-"We tested against the simulator's bot over 1,000 matches, with the same deck on both sides. Random play wins 0 percent. After imitation it wins 47 percent. After reinforcement learning, 52 percent. When the bot gets a random deck, we win 67 percent. On the phone, going from a frame to a tap takes about a tenth of a second. On the real phone it has two wins and two losses. It lost to the Training Camp trainer while it could not see enemy troops. After we taught it to see them, it beat the same trainer 3 crowns to 1."
+"We tested against the simulator's bot over 1,000 matches, with the same deck on both sides. Random play wins 0 percent. After imitation it wins 47 percent. After reinforcement learning, 52 percent. When the bot gets a random deck, we win 67 percent. On the phone, going from a frame to a tap takes about a tenth of a second. In its first four matches on the real phone it won two and lost two. It lost to the Training Camp trainer while it could not see enemy troops. After we taught it to see them, it beat the same trainer 3 crowns to 1."
 
 ## 6. Honest limits (15 seconds)
 
@@ -54,7 +54,7 @@ Four: the real phone. A video stream shows us the phone screen. We read the elix
 - **"Why is the gain from reinforcement learning small?"** "We had a few hours of training on one laptop. It adds about 5 points over imitation. With more training time we expect more."
 - **"How does it know where to tap?"** "We calibrate the screen once. The arena is 18 by 32 tiles, and each tile maps to a pixel on the phone."
 - **"Is this allowed?"** "Automation can break the game's terms, so we only use Training Camp on a secondary account. It never plays ranked matches. The Start match button refuses to press Battle."
-- **"How does it do on the real phone?"** "Two wins and two losses. It won the tutorial 3 to 0, then lost twice to the Training Camp trainer, 1 to 2 and 0 to 3, because it could not see enemy troops and never defended. We added enemy detection from the level badges, and the next match it won 3 to 1."
+- **"How does it do on the real phone?"** "Two wins and two losses. It won the tutorial 3 to 0, then lost twice to the Training Camp trainer, 1 to 2 and 0 to 3, because it could not see enemy troops and never defended. We added enemy detection from the level badges, and the next match it won 3 to 1. Since then it has won one more, 2 to 0, and lost one, 0 to 1."
 - **"What would you do next?"** "Train a real detector so it knows which troops it is facing, then train longer with self-play."
 
 ## Numbers to remember
