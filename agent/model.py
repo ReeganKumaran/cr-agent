@@ -144,18 +144,25 @@ class Policy(nn.Module):
     # ------------------------------------------------------------------ learning
     def evaluate(self, obs, mask, actions, wait_temp=1.0, card_temp=1.0, tile_temp=1.0):
         """Score actions under the same tempered split distribution `act` samples from.
-        Returns logp, entropy, value, decision log-probs [B,5], tile log-probs [B,576], play flag."""
+        Returns logp, entropy, value, decision log-probs [B,5], tile log-probs for the play rows
+        only [n_play,576] (None if no row played), play flag [B]."""
         gate, value, ctx = self.forward(obs, mask)
         lq = gate_logq(gate, wait_temp, card_temp)
         play = actions > 0
         slot_a = torch.where(play, (actions - 1) // TILES, torch.zeros_like(actions))
         tile_a = torch.where(play, (actions - 1) % TILES, torch.zeros_like(actions))
         gate_idx = torch.where(play, slot_a + 1, torch.zeros_like(actions))
-        lt = F.log_softmax(self.tile_logits(ctx, slot_a).float() / tile_temp, 1)
-        logp = lq.gather(1, gate_idx[:, None])[:, 0] + torch.where(play, lt.gather(1, tile_a[:, None])[:, 0], torch.zeros_like(value))
-        ent_g = -(lq.exp() * lq.clamp(min=-30)).sum(1)
-        ent_t = -(lt.exp() * lt.clamp(min=-30)).sum(1)
-        entropy = ent_g + torch.where(play, ent_t, torch.zeros_like(ent_t))
+        logp = lq.gather(1, gate_idx[:, None])[:, 0]
+        entropy = -(lq.exp() * lq.clamp(min=-30)).sum(1)
+        # The 576-tile head is only needed for the rows that actually played a card (~10% of
+        # samples). Running it on every row costs ~10x the memory and time for nothing.
+        lt = None
+        if play.any():
+            pi = play.nonzero(as_tuple=True)[0]
+            sub = {k: v[pi] for k, v in ctx.items()}
+            lt = F.log_softmax(self.tile_logits(sub, slot_a[pi]).float() / tile_temp, 1)  # [n_play, 576]
+            logp = logp + torch.zeros_like(logp).scatter(0, pi, lt.gather(1, tile_a[pi][:, None])[:, 0])
+            entropy = entropy + torch.zeros_like(entropy).scatter(0, pi, -(lt.exp() * lt.clamp(min=-30)).sum(1))
         return logp, entropy, value, lq, lt, play
 
 

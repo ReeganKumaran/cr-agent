@@ -1,0 +1,8 @@
+{
+ "arena_corners": [[22.7, 342.2], [1057.7, 342.2], [1057.7, 1830.2], [22.7, 1830.2]],
+ "hand_slots": [[344, 2253], [546, 2253], [749, 2253], [953, 2253]],
+ "elixir_bar": [[290, 2414], [1045, 2414]],
+ "image_size": [1080, 2460],
+ "device_size": [1080, 2460],
+ "note": "Redmi 13 5G, auto-measured from the grass checkerboard (57.5 x 46.5 px tiles), river and battle UI"
+}

@@ -26,7 +26,7 @@ Speed: about 120 headless games per second on an Apple M5, with 8 Node workers.
 
 | Path | What |
 |---|---|
-| `vendor/tamoura/` | Simulator, **unmodified** clone of [Tamoura/clash-royale-clone](https://github.com/Tamoura/clash-royale-clone) (no license, used as-is for research; all credit to its author) |
+| `vendor/sim/` | Simulator: a third-party open-source Clash Royale clone, used **unmodified**. We did not write it and it is not included in this repo (see Quick start). |
 | `sim/server.ts` | JSON-lines server running N parallel battles (run via `tsx`) |
 | `sim/env.py` | Vectorized Python env (multi-process Node workers) |
 | `agent/model.py` | Board-as-tokens transformer policy (d=128, 3 layers, 4 heads) |
@@ -41,7 +41,7 @@ Speed: about 120 headless games per second on an Apple M5, with 8 Node workers.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install torch numpy opencv-python pillow adbutils ultralytics streamlit pytest
 npm install                                 # tsx for the sim server
-(cd vendor/tamoura && npm ci)
+npm run setup:sim -- <simulator-git-url>    # clone the third-party simulator into vendor/sim
 .venv/bin/python -m pytest -q tests
 .venv/bin/python -m sim.bench_random        # random policy vs bot (expect ~0% wins)
 .venv/bin/python -m agent.train_bc          # 20k teacher games -> BC policy

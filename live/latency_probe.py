@@ -5,9 +5,9 @@ import argparse, subprocess, time
 import numpy as np
 from live.device import ADB, open_capture, pick_serial
 
-ap = argparse.ArgumentParser(); ap.add_argument("--capture", default="auto"); ap.add_argument("--n", type=int, default=6)
+ap = argparse.ArgumentParser(); ap.add_argument("--serial"); ap.add_argument("--capture", default="auto"); ap.add_argument("--n", type=int, default=6)
 a = ap.parse_args()
-serial = pick_serial(); cap = open_capture(serial, a.capture)
+serial = pick_serial(a.serial); cap = open_capture(serial, a.capture)
 sh = subprocess.Popen([ADB, "-s", serial, "shell"], stdin=subprocess.PIPE, text=True, bufsize=1)
 small = lambda im: im[::8, ::8].astype(np.int16)
 res, frames = [], set()

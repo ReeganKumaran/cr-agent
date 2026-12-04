@@ -1,7 +1,7 @@
 /**
  * JSON-lines simulator server for cr-agent.
  *
- * Runs N independent battles of the vendored (unmodified) Tamoura sim.
+ * Runs N independent battles of the third-party simulator in vendor/sim (used unmodified).
  * The "player" side is always the agent. The "enemy" side is either the
  * built-in bot or an external policy (self-play) that sends enemy_actions.
  *
@@ -19,7 +19,7 @@
  * Action encoding: 0 = wait, else 1 + slot*576 + row*18 + col, tile centre = (col+.5, row+.5).
  */
 import * as readline from "node:readline";
-import { ARENA_HEIGHT, ARENA_WIDTH, type Side } from "../vendor/tamoura/src/game/arena.ts";
+import { ARENA_HEIGHT, ARENA_WIDTH, type Side } from "../vendor/sim/src/game/arena.ts";
 import {
   checkDeploy,
   createBattle,
@@ -27,10 +27,10 @@ import {
   type BattleState,
   type Entity,
   type SideState,
-} from "../vendor/tamoura/src/game/battle.ts";
-import { botThink, createBot, tickBot, type BotState } from "../vendor/tamoura/src/game/bot.ts";
-import { CARDS, DEFAULT_DECK, getCard, type CardId } from "../vendor/tamoura/src/game/cards.ts";
-import { tick } from "../vendor/tamoura/src/game/sim.ts";
+} from "../vendor/sim/src/game/battle.ts";
+import { botThink, createBot, tickBot, type BotState } from "../vendor/sim/src/game/bot.ts";
+import { CARDS, DEFAULT_DECK, getCard, type CardId } from "../vendor/sim/src/game/cards.ts";
+import { tick } from "../vendor/sim/src/game/sim.ts";
 
 // ---------------------------------------------------------------- constants
 const COLS = ARENA_WIDTH; // 18

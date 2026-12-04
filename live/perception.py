@@ -146,25 +146,34 @@ class UnitDetector:
 
 
 # ------------------------------------------------------------------ towers
+# Princess-tower HP bar geometry, in tiles relative to the tower centre: (x0, x1, y0, y1).
+# Measured on a real 1080x2460 battle frame (bars are 136 px wide, anchored on the left).
+TOWER_BAR = {"enemy": (-0.80, 1.56, -3.44, -2.92), "my": (-0.78, 1.52, -0.39, 0.0)}
+
+
 def tower_bar_hp(img, cal: Calibration, side, k):
-    """Rough HP fraction from the coloured bar above tower k (0=L princess, 1=R, 2=king).
-    Returns None if no bar is visible (full-HP king towers often hide it)."""
+    """Rough HP fraction of princess tower k (0 = left, 1 = right) from its coloured bar.
+    Returns None when no clean, left-anchored bar is visible (covered by a dialog, or gone).
+    King towers return None: their bar is hidden at full HP and its position is not measured yet."""
+    if k == 2:
+        return None
     x, y = TOWER_POS[side][k]
-    half_w = 1.6 if k < 2 else 2.0
-    bar_y = y - (2.2 if k < 2 else 2.6) if side == "enemy" else y - (2.0 if k < 2 else 2.4)
-    (ax, ay), (bx, by) = cal.tile_to_px(x - half_w, bar_y - 0.6), cal.tile_to_px(x + half_w, bar_y + 0.6)
-    roi = img[int(min(ay, by)): int(max(ay, by)), int(min(ax, bx)): int(max(ax, bx))]
-    if roi.size == 0:
+    bx0, bx1, by0, by1 = TOWER_BAR[side]
+    (ax, ay), (bx, by) = cal.tile_to_px(x + bx0, y + by0), cal.tile_to_px(x + bx1, y + by1)
+    roi = img[max(0, int(ay)): int(by) + 1, max(0, int(ax)): int(bx) + 1]
+    if roi.shape[0] < 4 or roi.shape[1] < 20:
         return None
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     hh, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     strong = (s > 110) & (v > 110)
     col = strong & (((hh >= 95) & (hh <= 125)) if side == "my" else ((hh <= 8) | (hh >= 170)))
-    cols = col.mean(0) > 0.25
-    if cols.sum() < 3:
-        return None
+    cols = col.mean(0) > 0.4
     idx = np.flatnonzero(cols)
-    return float(np.clip((idx[-1] - idx[0] + 1) / max(1, roi.shape[1] * 0.85), 0, 1))
+    w = roi.shape[1]
+    # a real bar starts at the left edge and is one solid run
+    if len(idx) < 3 or idx[0] > 0.08 * w or (idx[-1] - idx[0] + 1) - len(idx) > 0.15 * w:
+        return None
+    return float(np.clip((idx[-1] + 1) / w, 0, 1))
 
 
 # ------------------------------------------------------------------ all together

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
@@ -28,6 +29,9 @@ from live.perception import Perceiver, draw_perception, read_elixir
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE_LOG = ROOT / "runs" / "live.jsonl"
+LIVE_FRAME = ROOT / "runs" / "live_frame.jpg"   # latest annotated phone frame, for the dashboard
+LIVE_STATE = ROOT / "runs" / "live_state.json"  # latest perception + model output, for the dashboard
+LIVE_STOP = ROOT / "runs" / "live.stop"         # touch this file to stop a --no-window run
 DEFAULT_DECK = "knight,archers,giant,fireball,musketeer,mini-pekka,baby-dragon,arrows"
 TILES, COLS = 576, 18
 
@@ -53,11 +57,24 @@ def draw_intent(img, cal, action, p, card, conf, lat_ms, dry):
     return out
 
 
+def publish(view, state):
+    """Atomically write the annotated frame + model state for dashboard/app.py."""
+    sc = min(1.0, 900 / view.shape[0])
+    tmp = LIVE_FRAME.with_suffix(".tmp.jpg")
+    cv2.imwrite(str(tmp), cv2.resize(view, None, fx=sc, fy=sc), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    os.replace(tmp, LIVE_FRAME)
+    tmp = LIVE_STATE.with_suffix(".tmp.json")
+    tmp.write_text(json.dumps(state))
+    os.replace(tmp, LIVE_STATE)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--no-window", action="store_true", help="headless: watch it in the dashboard instead; stop with `touch runs/live.stop`")
+    ap.add_argument("--publish-hz", type=float, default=4.0, help="how often the dashboard frame/state is refreshed")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--deck", default=DEFAULT_DECK)
+    ap.add_argument("--deck", default=DEFAULT_DECK, help="comma list, or 'auto' = every card that has templates")
     ap.add_argument("--serial")
     ap.add_argument("--capture", default="auto")
     ap.add_argument("--min-interval", type=float, default=0.5)
@@ -71,13 +88,26 @@ def main():
     cap = open_capture(serial, a.capture)
     tapper = None if a.dry_run else Tapper(serial)
     cal0 = Calibration.load()
-    per = Perceiver(cal0, a.deck.split(","))
+    from live.perception import TEMPLATES
+    deck = sorted(d.name for d in TEMPLATES.iterdir() if d.is_dir()) if a.deck == "auto" else a.deck.split(",")
+    per = Perceiver(cal0, deck)
     LIVE_LOG.parent.mkdir(exist_ok=True)
     log = open(LIVE_LOG, "a")
     paused, last_action_t, fps, last = False, 0.0, 0.0, time.time()
+    last_frame_t, last_pub = 0.0, 0.0
+    LIVE_STOP.unlink(missing_ok=True)
     print(f"policy {a.ckpt} ({meta}), capture={cap.name}, mode={'DRY-RUN' if a.dry_run else 'LIVE'}; press c at battle start")
     try:
         while True:
+            if LIVE_STOP.exists():
+                LIVE_STOP.unlink(missing_ok=True)
+                break
+            if cap.name == "scrcpy":
+                # one decision per new video frame (static screens send none: re-check at 10 Hz)
+                t_wait = time.time()
+                while cap.frame_time == last_frame_t and time.time() - t_wait < 0.1:
+                    time.sleep(0.003)
+                last_frame_t = cap.frame_time
             t0 = time.perf_counter()
             img = cap.grab()
             t_cap = time.perf_counter()
@@ -85,11 +115,13 @@ def main():
             cal = p["cal"]
             t_per = time.perf_counter()
             action, probs, conf, card = 0, np.array([1.0, 0, 0, 0, 0]), 0.0, None
-            ready = None not in p["hand"]
+            ready = any(c is not None for c in p["hand"])  # unknown slots are masked out
+            obs_t = mask_t = None
             if ready:
                 obs = build_obs(p)
                 mask = build_mask(obs)
-                a_t, q, c = policy.act(torch.from_numpy(obs)[None], torch.from_numpy(mask)[None], **EVAL_TEMPS)
+                obs_t, mask_t = torch.from_numpy(obs)[None], torch.from_numpy(mask)[None]
+                a_t, q, c = policy.act(obs_t, mask_t, **EVAL_TEMPS)
                 action, probs, conf = int(a_t[0]), q[0].numpy(), float(c[0])
             t_model = time.perf_counter()
             tapped = False
@@ -136,6 +168,29 @@ def main():
             view = draw_intent(view, cal, action if skip_reason in (None, "min-interval") else 0, probs, card, conf, lat, a.dry_run)
             if paused:
                 cv2.putText(view, "PAUSED (p)", (10, view.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 255), 3)
+            if now - last_pub >= 1.0 / a.publish_hz:
+                last_pub = now
+                # tile distribution of the chosen card (or the model's favourite legal card when waiting)
+                show_slot, tile_probs = None, None
+                if action > 0:
+                    show_slot = (action - 1) // TILES
+                elif obs_t is not None and float(probs[1:].max()) > 0:
+                    show_slot = int(probs[1:].argmax())
+                if show_slot is not None:
+                    with torch.no_grad():
+                        _, _, ctx = policy(obs_t, mask_t)
+                        tl = policy.tile_logits(ctx, torch.tensor([show_slot]))
+                        tile_probs = torch.softmax(tl.float() / EVAL_TEMPS["tile_temp"], 1)[0]
+                    tile_probs = [round(float(v), 4) for v in tile_probs]
+                publish(view, {
+                    **row, "mode": "DRY-RUN" if a.dry_run else "LIVE", "paused": paused, "ckpt": a.ckpt, "ckpt_meta": meta,
+                    "probs": [float(v) for v in probs], "hand_scores": [float(v) for v in p["hand_scores"]],
+                    "next_card": p["next_card"], "towers": p["towers"], "tile_slot": show_slot,
+                    "tile_card": p["hand"][show_slot] if show_slot is not None else None, "tile_probs": tile_probs,
+                    "loop_fps": fps, "capture": cap.name, "unit_detector": per.units.ok,
+                })
+            if a.no_window:
+                continue
             s = min(1.0, 900 / view.shape[0])
             cv2.imshow("cr-agent live (q quit, c clock, p pause)", cv2.resize(view, None, fx=s, fy=s))
             k = cv2.waitKey(1) & 0xFF

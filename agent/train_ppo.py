@@ -39,7 +39,7 @@ def main():
     ap.add_argument("--lam", type=float, default=0.95)
     ap.add_argument("--clip", type=float, default=0.1)
     ap.add_argument("--ppo-epochs", type=int, default=3)
-    ap.add_argument("--minibatch", type=int, default=2048)
+    ap.add_argument("--minibatch", type=int, default=1024)
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--ent-coef", type=float, default=0.002)
     ap.add_argument("--kl-coef", type=float, default=0.05)
@@ -170,8 +170,9 @@ def main():
                         with torch.no_grad():
                             _, _, _, lq_ref, lt_ref, _ = ref.evaluate(D["obs"][idx], D["mask"][idx], D["act"][idx], **temps)
                         kl_g = (lq.exp() * (lq - lq_ref)).sum(1)
-                        kl_t = (lt.exp() * (lt - lt_ref.clamp(min=-30))).sum(1)
-                        kl = (kl_g + torch.where(play, kl_t, torch.zeros_like(kl_t))).mean()
+                        kl = kl_g.mean()
+                        if lt is not None:  # tile KL only exists on the rows that played a card
+                            kl = kl + (lt.exp() * (lt - lt_ref.clamp(min=-30))).sum() / len(kl_g)
                         loss = pg + a.vf_coef * vf - a.ent_coef * ent.mean() + a.kl_coef * kl
                         clipfrac = ((ratio - 1).abs() > a.clip).float().mean().item()
                     opt.zero_grad(set_to_none=True)

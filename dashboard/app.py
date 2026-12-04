@@ -6,6 +6,7 @@ Reads runs/metrics.jsonl (training) and runs/live.jsonl (live play).
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import altair as alt
@@ -16,6 +17,12 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent
 METRICS = ROOT / "runs" / "metrics.jsonl"
 LIVE = ROOT / "runs" / "live.jsonl"
+LIVE_FRAME = ROOT / "runs" / "live_frame.jpg"
+LIVE_STATE = ROOT / "runs" / "live_state.json"
+try:
+    CARD_NAMES = {k: v["name"] for k, v in json.loads((ROOT / "config" / "cards.json").read_text())["card_meta"].items()}
+except Exception:
+    CARD_NAMES = {}
 PHASE_COLORS = {"bc": "#257de0", "ppo-bot": "#f47230", "ppo-selfplay": "#00b894"}  # validated categorical slots 1-3
 PHASE_LABEL = {"bc": "Imitation (BC)", "ppo-bot": "PPO vs bot", "ppo-selfplay": "PPO self-play"}
 TEACHER_WIN = 0.445  # mirrored built-in bot vs bot, same deck (measured in Stage 1)
@@ -35,11 +42,104 @@ def read_jsonl(p: Path) -> list[dict]:
     return rows
 
 
+def arena_overlay():
+    """River band (gaps = bridges) and tower outlines, drawn over an 18x32 tile heatmap."""
+    river = pd.DataFrame([(c, rr) for rr in (15, 16) for c in range(18) if c not in (2, 3, 4, 13, 14, 15)], columns=["col", "row"])
+    riv = alt.Chart(river).mark_rect(color="#7fb2e5", opacity=0.55).encode(x="col:O", y="row:O")
+    towers = pd.DataFrame(
+        [(c, rr, "enemy") for c0, r0 in ((2, 5), (13, 5)) for c in range(c0, c0 + 3) for rr in range(r0, r0 + 3)]
+        + [(c, rr, "enemy") for c in range(7, 11) for rr in range(1, 5)]
+        + [(c, rr, "mine") for c0, r0 in ((2, 24), (13, 24)) for c in range(c0, c0 + 3) for rr in range(r0, r0 + 3)]
+        + [(c, rr, "mine") for c in range(7, 11) for rr in range(27, 31)],
+        columns=["col", "row", "side"])
+    tw = alt.Chart(towers).mark_rect(filled=False, strokeWidth=1.5).encode(
+        x="col:O", y="row:O", stroke=alt.Stroke("side:N", title="Towers", scale=alt.Scale(domain=["mine", "enemy"], range=["#257de0", "#ec4647"])))
+    return riv, tw
+
+
+def card_name(c):
+    return CARD_NAMES.get(c, c) if c else "unknown"
+
+
+@st.fragment(run_every=1.0)
+def live_phone_view():
+    st.subheader("Live phone view")
+    try:
+        state = json.loads(LIVE_STATE.read_text())
+        frame = LIVE_FRAME.read_bytes()
+    except Exception:
+        st.info("No live feed yet. Start one with `python -m live.play --ckpt checkpoints/bc/final.pt --dry-run --no-window --deck auto`.")
+        return
+    age = time.time() - state["ts"]
+    if age > 3:
+        st.warning(f"Live feed stopped {age:.0f} s ago; showing the last frame and decision.")
+    tile = state.get("tile")
+    decision = f"Play {card_name(state.get('card'))} at tile ({tile[0]}, {tile[1]})" if state.get("action") else "Wait"
+    if state.get("action") and state.get("skip"):
+        decision += f" (held: {state['skip']})"
+
+    left, mid, right = st.columns([0.9, 1.2, 0.9])
+    with left:
+        st.image(frame, width=330)
+        st.caption("Phone screen with what the agent reads: hand, elixir, tower HP. The yellow box and arrow are its intended play.")
+    with mid:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Mode", state.get("mode", "?") + (" (paused)" if state.get("paused") else ""))
+        m2.metric("Loop time", f"{state['latency_ms']['total']:.0f} ms")
+        m3.metric("Elixir read", f"{state['elixir']:.1f}")
+        st.markdown(f"**Model decision:** {decision}")
+        hand = state.get("hand", [None] * 4)
+        probs = state.get("probs", [1, 0, 0, 0, 0])
+        chosen = 0 if not state.get("action") else 1 + (state["action"] - 1) // 576
+        opts = ["Wait"] + [f"Slot {i + 1}: {card_name(c)}" for i, c in enumerate(hand)]
+        gdf = pd.DataFrame({"option": opts, "prob": probs, "order": range(5)})
+        gdf["label"] = [f"{v:.0%}" + ("  (chosen)" if i == chosen else "") for i, v in enumerate(probs)]
+        base = alt.Chart(gdf).encode(
+            y=alt.Y("option:N", sort=alt.SortField("order"), title=None, axis=alt.Axis(labelLimit=220)),
+            x=alt.X("prob:Q", title="Decision probability", scale=alt.Scale(domain=[0, 1.45]), axis=alt.Axis(format="%", values=[0, .25, .5, .75, 1], gridOpacity=0.3)),
+            tooltip=[alt.Tooltip("option:N", title="Option"), alt.Tooltip("prob:Q", format=".1%", title="Probability")])
+        try:
+            dark = st.context.theme.type == "dark"
+        except Exception:
+            dark = True
+        bars = base.mark_bar(color="#338ced" if dark else "#257de0", height=16, cornerRadiusEnd=4)
+        labels = base.mark_text(align="left", dx=6, color="#efefef" if dark else "#191919").encode(text="label:N")
+        st.altair_chart((bars + labels).properties(height=190), use_container_width=True)
+        st.caption("Play-or-wait is near-greedy (temperature 0.1), so these are usually close to 0% or 100%. A slot with an unrecognised card can never be chosen.")
+        tw = state.get("towers", {})
+        info = pd.DataFrame({
+            "Read from screen": ["Hand", "Next card (inferred)", "My towers L / R / King", "Enemy towers L / R / King", "Units detected", "Battle clock"],
+            "Value": [", ".join(card_name(c) for c in hand), card_name(state.get("next_card")),
+                      " / ".join(f"{v:.0%}" for v in tw.get("my", [])), " / ".join(f"{v:.0%}" for v in tw.get("enemy", [])),
+                      f"{state.get('units', 0)}" + ("" if state.get("unit_detector") else " (no unit detector trained yet)"),
+                      f"{state.get('battle_t', 0):.0f} s"]})
+        st.dataframe(info, hide_index=True, use_container_width=True)
+    with right:
+        tp = state.get("tile_probs")
+        if tp is None:
+            st.caption("No playable card recognised, so there is no placement map.")
+        else:
+            st.markdown(f"**Where it would place {card_name(state.get('tile_card'))}**")
+            tdf = pd.DataFrame([(i % 18, i // 18, v) for i, v in enumerate(tp)], columns=["col", "row", "prob"])
+            heat = alt.Chart(tdf).mark_rect(stroke="#00000010", strokeWidth=0.5).encode(
+                x=alt.X("col:O", title=None, axis=alt.Axis(labels=False, ticks=False)),
+                y=alt.Y("row:O", title=None, axis=alt.Axis(labels=False, ticks=False)),
+                color=alt.condition("datum.prob > 0.001", alt.Color("prob:Q", title="Tile probability", scale=alt.Scale(scheme="blues"), legend=alt.Legend(format=".0%")), alt.value("#eef3ea")),
+                tooltip=[alt.Tooltip("col:O", title="Col"), alt.Tooltip("row:O", title="Row"), alt.Tooltip("prob:Q", format=".1%", title="Probability")])
+            riv, twr = arena_overlay()
+            st.altair_chart((heat + riv + twr).properties(width=250, height=444), use_container_width=False)
+            st.caption("Top = enemy side. Darker = more likely tile for this card.")
+
+
 rows = read_jsonl(METRICS)
 live = read_jsonl(LIVE)
 
 st.title("cr-agent: Clash Royale agent from random weights")
 st.caption("Policy: 0.85M-param transformer, random init → imitation of the built-in bot → PPO. Eval = 200 fixed-seed games vs the built-in bot.")
+
+live_phone_view()
+st.divider()
+st.header("Training")
 
 if not rows:
     st.info("No training metrics yet: run `python -m agent.train_bc`.")
@@ -98,17 +198,7 @@ else:
         tooltip=[alt.Tooltip("col:O", title="Col"), alt.Tooltip("row:O", title="Row"), alt.Tooltip("count:Q", title="Plays"),
                  alt.Tooltip("share:Q", format=".1%", title="Share")],
     )
-    # arena features: river (rows 15-16), bridges, towers
-    river = pd.DataFrame([(c, rr) for rr in (15, 16) for c in range(18) if c not in (2, 3, 4, 13, 14, 15)], columns=["col", "row"])
-    riv = alt.Chart(river).mark_rect(color="#7fb2e5", opacity=0.55).encode(x="col:O", y="row:O")
-    towers = pd.DataFrame(
-        [(c, rr, "enemy") for c0, r0 in ((2, 5), (13, 5)) for c in range(c0, c0 + 3) for rr in range(r0, r0 + 3)]
-        + [(c, rr, "enemy") for c in range(7, 11) for rr in range(1, 5)]
-        + [(c, rr, "mine") for c0, r0 in ((2, 24), (13, 24)) for c in range(c0, c0 + 3) for rr in range(r0, r0 + 3)]
-        + [(c, rr, "mine") for c in range(7, 11) for rr in range(27, 31)],
-        columns=["col", "row", "side"])
-    tw = alt.Chart(towers).mark_rect(filled=False, strokeWidth=1.5).encode(
-        x="col:O", y="row:O", stroke=alt.Stroke("side:N", title="Towers", scale=alt.Scale(domain=["mine", "enemy"], range=["#257de0", "#ec4647"])))
+    riv, tw = arena_overlay()
     left, right = st.columns([1, 1])
     left.altair_chart((arena + riv + tw).properties(width=300, height=533), use_container_width=False)
     right.markdown(
@@ -119,7 +209,7 @@ else:
     right.dataframe(top[["col", "row", "count", "share"]].style.format({"share": "{:.1%}"}), hide_index=True)
 
 st.divider()
-st.subheader("Live play")
+st.subheader("Live play log")
 if not live:
     st.info("No live data yet: run `python -m live.play --ckpt ... --dry-run`.")
 else:
