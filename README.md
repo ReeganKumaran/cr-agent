@@ -9,7 +9,17 @@ No pre-trained gameplay or policy weights are used anywhere.
 > can break Supercell's Terms of Service.
 
 ## Results
-che
+
+Measured on 1,000 fresh-seed games per row against the simulator's built-in bot (seeds never used in training). At 1,000 games a win rate is accurate to about ±1.6 points.
+
+| Policy | Win rate, same deck as the bot | Win rate, bot gets a random deck |
+|---|---|---|
+| Random legal actions | 0% (0/200) | not measured |
+| Model at random init | 0% (0/200) | not measured |
+| Imitation of the built-in bot (epoch 4) | 46.7% | 61.7% |
+| + PPO vs bot, then self-play (final, epoch 14) | **51.7%** | **66.9%** |
+| PPO epoch 12 | 56.0% | 64.0% |
+
 For reference, the built-in bot mirrored onto our side wins 44.5% (same deck, 200 games).
 The per-epoch curve in `runs/metrics.jsonl` uses 200 fixed seeds per epoch, so single epochs swing by several points (PPO epochs ranged from 37% to 61.5%).
 
