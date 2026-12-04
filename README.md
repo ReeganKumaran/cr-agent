@@ -94,7 +94,7 @@ Two later Training Camp matches, with the elixir-reserve guard described below: 
 
 ### Elixir-reserve guard (a hand-written rule, not learned)
 
-The policy copies the simulator bot's habit of answering every enemy on its side the moment it can afford a card. On the phone that left it with under 1 elixir after 22 of 29 plays, so it had nothing when a real push arrived. `live/play.py --reserve 3` (set in `config/launcher.json`, `0` turns it off) keeps 3 elixir back unless an enemy is near our towers, four or more enemies are on our side, or elixir is nearly full. In one full match with it on, plays that left under 1 elixir fell to 14 of 27 and time spent broke while enemies were visible fell from 98 s to 59 s, but it also attacked less and lost that match 0–1. The real fix is retraining.
+The policy copies the simulator bot's habit of answering every enemy on its side the moment it can afford a card. On the phone that left it with under 1 elixir after 22 of 29 plays, so it had nothing when a real push arrived. `live/play.py --reserve 3` (set in `config/launcher.json`, `0` turns it off) keeps 3 elixir back unless an enemy is near our towers, four or more enemies are on our side, or elixir is nearly full. In one full match with it on, plays that left under 1 elixir fell to 14 of 27 and time spent broke while enemies were visible fell from 98 s to 59 s, but it also attacked less (one Giant in the whole match, no damage to enemy towers) and lost that match 0–1. It is therefore **off by default**. The real fix is retraining.
 
 Use the deck the agent trained with, so the sim matches the real game:
 **Knight, Archers, Giant, Fireball, Musketeer, Mini P.E.K.K.A, Baby Dragon, Arrows.**
