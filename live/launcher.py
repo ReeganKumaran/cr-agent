@@ -91,8 +91,14 @@ def _alive(pidfile: Path) -> bool:
         return False
 
 
-def agent_running() -> bool:
-    return _alive(AGENT_PID)
+def agent_running(serial: str | None = None) -> bool:
+    """An agent is already on this phone: the launcher's own, or one started by live.fleet/watchdog."""
+    if _alive(AGENT_PID):
+        return True
+    if serial:
+        from live.play import agents_for
+        return bool(agents_for(serial))
+    return False
 
 
 def start_agent(cfg, serial, dry_run):
@@ -127,6 +133,11 @@ def main():
     tap = lambda name: adb("shell", "input", "tap", str(taps[name][0]), str(taps[name][1]), serial=serial)
     cap = ScreencapCapture(serial)
 
+    # The watchdog (live.watchdog) already starts Training Camp matches on every phone; two menu
+    # drivers would fight over the same taps.
+    if subprocess.run(["pgrep", "-f", "live.watchdog"], capture_output=True).stdout.strip():
+        status("in_battle", "The watchdog is running: it starts every Training Camp match by itself, so Start match is not needed.")
+        return 0
     # Only one Start match at a time: a second click must not fight the first.
     if _alive(LAUNCHER_PID) and int(LAUNCHER_PID.read_text()) != os.getpid():
         print("[launcher] another Start match is already in progress; leaving it alone", flush=True)
@@ -147,7 +158,7 @@ def run(a, cfg, serial, cal, m, taps, tap, cap):
         while agent_running() and time.time() - t_stop < 5:
             time.sleep(0.2)
     ckpt = cfg.get("ckpt", "?")
-    if not agent_running():
+    if not agent_running(serial):
         ckpt = start_agent(cfg, serial, a.dry_run)
 
     status("opening", "Opening Clash Royale on the phone")
@@ -168,7 +179,7 @@ def run(a, cfg, serial, cal, m, taps, tap, cap):
         # on the battle screen: river visible, or a tutorial dialog over it, or the elixir bar showing
         # (the agent re-checks every frame before it taps, so starting it early is harmless)
         if scr["arena"] or scr["dialog"] or scr["hud"]:
-            if not agent_running():
+            if not agent_running(serial):
                 ckpt = start_agent(cfg, serial, a.dry_run)
             status("in_battle", f"Match started. The agent ({ckpt}) is playing" + (" in dry-run (no taps)." if a.dry_run else "."))
             return 0

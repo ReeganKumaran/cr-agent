@@ -28,7 +28,7 @@ try:
 except Exception:
     CARD_NAMES = {}
 PHASE_COLORS = {"bc": "#257de0", "ppo-bot": "#f47230", "ppo-selfplay": "#00b894"}  # validated categorical slots 1-3
-PHASE_LABEL = {"bc": "Imitation (BC)", "ppo-bot": "PPO vs bot", "ppo-selfplay": "PPO self-play"}
+PHASE_LABEL = {"bc": "Imitation (BC)", "ppo-bot": "PPO vs bot", "ppo-selfplay": "PPO self-play", "phone": "Fine-tune on real phone matches"}
 TEACHER_WIN = 0.445  # mirrored built-in bot vs bot, same deck (measured in Stage 1)
 
 st.set_page_config(page_title="cr-agent", layout="wide")
@@ -65,9 +65,49 @@ def card_name(c):
     return CARD_NAMES.get(c, c) if c else "unknown"
 
 
+DEV_RUNS = ROOT / "runs" / "devices"
+
+
+def phone_dirs() -> dict[str, Path]:
+    """Every agent that has published state: the single-phone default (runs/) plus one folder per
+    phone started by `python -m live.fleet start` (runs/devices/<serial>/)."""
+    out = {}
+    if LIVE_STATE.exists():
+        out["Main phone (runs/)"] = ROOT / "runs"
+    try:
+        names = json.loads((ROOT / "config" / "devices.json").read_text())
+    except Exception:
+        names = {}
+    for d in sorted(DEV_RUNS.glob("*")) if DEV_RUNS.exists() else []:
+        if (d / "live_state.json").exists():
+            out[f"{names.get(d.name, {}).get('name', d.name)} ({d.name})"] = d
+    return out
+
+
+@st.fragment(run_every=2.0)
+def fleet_overview():
+    dirs = phone_dirs()
+    if len(dirs) < 2:
+        return
+    rows = []
+    for label, d in dirs.items():
+        try:
+            stt = json.loads((d / "live_state.json").read_text())
+        except Exception:
+            continue
+        age = time.time() - stt.get("ts", 0)
+        rows.append({"Phone": label, "Agent": "running" if age <= 3 else f"stopped {age:.0f} s ago", "Screen": stt.get("screen"),
+                     "Battle time (s)": round(stt.get("battle_t") or 0), "Elixir": stt.get("elixir"),
+                     "Hand": ", ".join(card_name(c) for c in stt.get("hand") or []), "Last move": card_name(stt.get("card")) if stt.get("action") else "wait"})
+    st.subheader("All phones")
+    st.dataframe(rows, hide_index=True, use_container_width=True)
+
+
 @st.fragment(run_every=1.0)
 def live_phone_view():
     st.subheader("Live phone view")
+    d = phone_dirs().get(st.session_state.get("phone_pick"), ROOT / "runs")
+    LIVE_STATE, LIVE_FRAME, LIVE_STOP = d / "live_state.json", d / "live_frame.jpg", d / "live.stop"
     b1, b2, b3 = st.columns([1, 1, 4])
     if b1.button("Start match", type="primary", help="Opens Clash Royale on the phone, starts a training match and lets the agent play it"):
         (ROOT / "logs").mkdir(exist_ok=True)
@@ -178,6 +218,9 @@ live = read_jsonl(LIVE)
 st.title("cr-agent: Clash Royale agent from random weights")
 st.caption("Policy: 0.85M-param transformer, random init → imitation of the built-in bot → PPO. Eval = 200 fixed-seed games vs the built-in bot.")
 
+fleet_overview()
+if len(phone_dirs()) > 1:
+    st.selectbox("Phone to watch", list(phone_dirs()), key="phone_pick")
 live_phone_view()
 st.divider()
 st.header("Training")

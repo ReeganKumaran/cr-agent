@@ -18,6 +18,7 @@ checkpoints/bc/*
 !checkpoints/ppo/
 checkpoints/ppo/*
 !checkpoints/ppo/final.pt
+checkpoints/phone/
 runs/live.jsonl
 runs/preview/
 models/

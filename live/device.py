@@ -163,10 +163,10 @@ class ScrcpyCapture:
             pass
 
 
-def open_capture(serial, prefer="auto"):
+def open_capture(serial, prefer="auto", port=27199):
     if prefer in ("auto", "scrcpy") and shutil.which("scrcpy"):
         try:
-            return ScrcpyCapture(serial)
+            return ScrcpyCapture(serial, port=port)
         except Exception as e:  # fall back, but say why
             print(f"[capture] scrcpy unavailable ({e}); falling back to adb screencap")
     return ScreencapCapture(serial)

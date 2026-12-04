@@ -64,6 +64,12 @@ def draw_intent(img, cal, action, p, card, conf, lat_ms, dry):
 STREAM_PORT = 8502
 # phone-deck card -> the training-deck card the policy should be shown in its place
 HAND_ALIAS = {"minions": "baby-dragon"}
+# phone cards the simulator does not have at all -> (stand-in the policy trained with, real elixir cost)
+LIVE_CARDS = {"goblin-hut": ("tombstone", 4)}
+
+
+def card_cost(card):
+    return LIVE_CARDS[card][1] if card in LIVE_CARDS else CARD_META[card]["cost"]
 
 
 class Streamer:
@@ -171,7 +177,15 @@ def publish(view, state):
     os.replace(tmp, LIVE_STATE)
 
 
+def agents_for(serial: str) -> list[int]:
+    """PIDs of live.play processes driving this phone (from the process list, not pid files)."""
+    import subprocess
+    out = subprocess.run(["pgrep", "-f", f"live.play .*--serial {serial}"], capture_output=True, text=True).stdout
+    return [int(x) for x in out.split()]
+
+
 def main():
+    global LIVE_LOG, LIVE_FRAME, LIVE_STATE, LIVE_PID, LIVE_STOP, STREAM_PORT
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--dismiss-tutorial", action="store_true", help="tap away the tutorial King's speech bubbles during a battle (live mode only)")
@@ -183,18 +197,32 @@ def main():
     ap.add_argument("--capture", default="auto")
     ap.add_argument("--min-interval", type=float, default=0.5)
     ap.add_argument("--tap-gap", type=float, default=0.08, help="seconds between the card tap and the tile tap")
+    ap.add_argument("--run-dir", help="per-phone output folder (state, frame, log, pid, stop file); default runs/")
+    ap.add_argument("--stream-port", type=int, default=STREAM_PORT, help="MJPEG port for this phone's dashboard view")
+    ap.add_argument("--scrcpy-port", type=int, default=27199, help="local port for this phone's scrcpy video")
+    ap.add_argument("--calibration", help="calibration json for this phone (default config/calibration.json)")
+    ap.add_argument("--no-record", action="store_true", help="don't save matches to data/phone/ for train_phone.py")
     ap.add_argument("--reserve", type=float, default=0.0,
                     help="hand-written guard, not learned: keep this much elixir after a play unless it is an emergency "
                          "(enemy within reach of my towers, 4+ enemies on my side, or elixir nearly full). 0 = off")
     a = ap.parse_args()
 
     print("REMINDER: Training Camp / Friendly Battles only, on a secondary account. Automation can break Supercell's ToS.")
+    if a.run_dir:  # one folder per phone, so several agents can run side by side
+        rd = Path(a.run_dir) if Path(a.run_dir).is_absolute() else ROOT / a.run_dir
+        rd.mkdir(parents=True, exist_ok=True)
+        LIVE_LOG, LIVE_FRAME, LIVE_STATE = rd / "live.jsonl", rd / "live_frame.jpg", rd / "live_state.json"
+        LIVE_PID, LIVE_STOP = rd / "live.pid", rd / "live.stop"
+    STREAM_PORT = a.stream_port
     dev = torch.device("cpu")  # batch of 1: CPU is lower latency than MPS round-trips
     policy, meta = load_policy(ROOT / a.ckpt, dev)
     serial = pick_serial(a.serial)
-    cap = open_capture(serial, a.capture)
+    others = [p for p in agents_for(serial) if p != os.getpid()]
+    if others:  # two agents on one phone would both tap (and both record): never allow it
+        raise SystemExit(f"another agent is already playing on {serial} (pid {others[0]}); not starting a second one")
+    cap = open_capture(serial, a.capture, port=a.scrcpy_port)
     tapper = None if a.dry_run else Tapper(serial)
-    cal0 = Calibration.load()
+    cal0 = Calibration.load(ROOT / a.calibration) if a.calibration else Calibration.load()
     from live.perception import TEMPLATES
     deck = sorted(d.name for d in TEMPLATES.iterdir() if d.is_dir()) if a.deck == "auto" else a.deck.split(",")
     per = Perceiver(cal0, deck)
@@ -205,7 +233,7 @@ def main():
     last_unl, n_unl = 0.0, 0
     last_on_battle_screen = 0.0
     LIVE_PID.write_text(str(os.getpid()))
-    streamer = Streamer()
+    streamer = Streamer(STREAM_PORT)
     last_stream, last_map = 0.0, 0.0
     map_probs, map_card, map_slot = None, None, None  # the placement map persists between decisions
     streamer.push("map", render_map())
@@ -215,6 +243,12 @@ def main():
         lcfg = {}
     dialog_roi, dialog_tap = lcfg.get("tutorial_dialog_roi"), lcfg.get("taps", {}).get("tutorial_dialog")
     LIVE_STOP.unlink(missing_ok=True)
+    from live.recorder import MatchRecorder, ResultWatcher
+    rec = None if a.no_record else MatchRecorder(serial, a.ckpt, meta={"deck": deck, "dry_run": a.dry_run})
+    results = ResultWatcher()
+    from live.watchdog import Screens
+    result_ok = Screens()
+    last_result = None
     print(f"policy {a.ckpt} ({meta}), capture={cap.name}, mode={'DRY-RUN' if a.dry_run else 'LIVE'}; press c at battle start")
     try:
         while True:
@@ -242,6 +276,8 @@ def main():
             # memory) whenever a battle screen appears after 8+ seconds of menus.
             if scr["arena"] or scr["dialog"] or in_battle:
                 if time.time() - last_on_battle_screen > 8:
+                    if rec and rec.active:  # the previous match ended without a readable result screen
+                        rec.end(None)
                     per.reset_clock()
                     p["time"], p["towers"] = 0.0, {k: list(v) for k, v in per.towers.items()}
                 last_on_battle_screen = time.time()
@@ -259,11 +295,18 @@ def main():
             ready = in_battle and any(c is not None for c in p["hand"])
             obs_t = mask_t = None
             if ready:
-                mask = build_mask(build_obs(p))  # what is legal and affordable comes from the real cards
+                # what is legal and affordable comes from the real cards (or the stand-in's placement
+                # rules plus the real cost, for a card the simulator does not have)
+                sub = lambda c: LIVE_CARDS[c][0] if c in LIVE_CARDS else c
+                mask = build_mask(build_obs(dict(p, hand=[sub(c) for c in p["hand"]], next_card=sub(p["next_card"]))))
+                for k_slot, c_name in enumerate(p["hand"]):
+                    if c_name in LIVE_CARDS and card_cost(c_name) > p["elixir"] + 1e-4:
+                        mask[1 + k_slot * TILES: 1 + (k_slot + 1) * TILES] = False
                 # A card the policy never held in training has an untrained embedding. Show it the
                 # closest card it did train with instead (same slot, same legal moves).
                 seen = {c for c in p["hand"] if c}
                 alias = {k: v for k, v in HAND_ALIAS.items() if v not in seen}
+                alias.update({k: v[0] for k, v in LIVE_CARDS.items()})
                 obs = build_obs(dict(p, hand=[alias.get(c, c) for c in p["hand"]], next_card=alias.get(p["next_card"], p["next_card"])))
                 obs_t, mask_t = torch.from_numpy(obs)[None], torch.from_numpy(mask)[None]
                 a_t, q, c = policy.act(obs_t, mask_t, **EVAL_TEMPS)
@@ -279,7 +322,7 @@ def main():
                 # The policy answers every enemy on its side the moment it can afford a card, which
                 # leaves it with no elixir when a real push arrives. Optional guard: keep a reserve.
                 emergency = deepest_enemy >= 21.0 or n_enemy_my_half >= 4 or p["elixir"] >= 9.5
-                if a.reserve > 0 and not emergency and p["elixir"] - CARD_META[card]["cost"] < a.reserve:
+                if a.reserve > 0 and not emergency and p["elixir"] - card_cost(card) < a.reserve:
                     skip_reason = f"keeping {a.reserve:g} elixir in reserve"
                 elif time.time() - last_action_t < a.min_interval:
                     skip_reason = "min-interval"
@@ -289,8 +332,8 @@ def main():
                     # re-check elixir on a fresh frame right before committing
                     fresh = cap.grab()
                     el = read_elixir(fresh, cal if tuple(cal.size) == (fresh.shape[1], fresh.shape[0]) else cal0.scaled_to(fresh.shape[1], fresh.shape[0]))
-                    if el + 0.05 < CARD_META[card]["cost"]:
-                        skip_reason = f"elixir {el:.1f} < {CARD_META[card]['cost']}"
+                    if el + 0.05 < card_cost(card):
+                        skip_reason = f"elixir {el:.1f} < {card_cost(card)}"
                     else:
                         sx, sy = cal0.to_device(*cal0.hand[slot])
                         tx, ty = cal0.to_device(*cal0.tile_center_px(t % COLS, t // COLS))
@@ -300,6 +343,18 @@ def main():
                         tapped = True
                 if skip_reason is None:
                     last_action_t = time.time()
+            if rec and obs_t is not None:
+                rec.step(obs, mask, action, tapped, p["time"])
+            if rec and rec.active and rec.n_steps >= 300 and not in_battle:  # a real match is ~1500+ decisions
+                # read the result only once the OK button is up: before that the crowns are still
+                # flying in, and their glow can look like the "Winner!" text
+                r = results.update(img) if result_ok.find(img, "result_ok")[0] >= 0.8 else None
+                if r:
+                    path = rec.end(r["result"], r["crowns_my"], r["crowns_enemy"])
+                    if path:  # keep the exact frame the result was read from, so labels can be audited
+                        cv2.imwrite(str(Path(path).with_suffix(".jpg")), img, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                    last_result = dict(r, ts=time.time())
+                    print(f"RESULT {r['result']} {r['crowns_my']}-{r['crowns_enemy']}  saved {path}", flush=True)
             t_end = time.perf_counter()
             lat = (t_end - t0) * 1000
             row = {
@@ -356,6 +411,7 @@ def main():
                     "tile_best": None if map_probs is None else [int(map_probs.argmax()) % COLS, int(map_probs.argmax()) // COLS],
                     "loop_fps": fps, "capture": cap.name, "unit_detector": per.units.ok, "unit_source": per.unit_source,
                     "stream": f"http://127.0.0.1:{STREAM_PORT}" if streamer.ok else None, "pid": os.getpid(),
+                    "last_result": last_result, "recorded_steps": rec.n_steps if rec else 0,
                 })
             if a.no_window:
                 continue
@@ -369,6 +425,8 @@ def main():
             if k == ord("p"):
                 paused = not paused
     finally:
+        if rec and rec.active:
+            rec.end(None)
         LIVE_PID.unlink(missing_ok=True)
         cap.close()
         if tapper:

@@ -1,0 +1,12 @@
+{
+ "checkpoints/ppo/final.pt": {
+  "win_rate": 0.521,
+  "loss_rate": 0.478,
+  "draw_rate": 0.001
+ },
+ "checkpoints/phone/final.pt": {
+  "win_rate": 0.54,
+  "loss_rate": 0.458,
+  "draw_rate": 0.002
+ }
+}

@@ -1,8 +1,8 @@
 {
- "arena_corners": [[22.7, 342.2], [1057.7, 342.2], [1057.7, 1830.2], [22.7, 1830.2]],
- "hand_slots": [[344, 2253], [546, 2253], [749, 2253], [953, 2253]],
- "elixir_bar": [[290, 2414], [1045, 2414]],
- "image_size": [1080, 2460],
- "device_size": [1080, 2460],
- "note": "Redmi 13 5G, auto-measured from the grass checkerboard (57.5 x 46.5 px tiles), river and battle UI"
+ "arena_corners": [[22.7, 310.2], [1057.7, 310.2], [1057.7, 1798.2], [22.7, 1798.2]],
+ "hand_slots": [[340, 2205], [541, 2205], [741, 2205], [940, 2205]],
+ "elixir_bar": [[290, 2366], [1045, 2366]],
+ "image_size": [1080, 2412],
+ "device_size": [1080, 2412],
+ "note": "OnePlus CPH2613: Redmi calibration shifted (arena -32 px, card bar -48 px), matched against a Redmi battle frame"
 }
