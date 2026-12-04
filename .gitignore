@@ -15,6 +15,9 @@ checkpoints/*
 !checkpoints/bc/
 checkpoints/bc/*
 !checkpoints/bc/final.pt
+!checkpoints/ppo/
+checkpoints/ppo/*
+!checkpoints/ppo/final.pt
 runs/live.jsonl
 runs/preview/
 models/
@@ -23,3 +26,7 @@ config/calibration*.png
 runs/live_frame*
 runs/live_state*
 runs/live.stop
+runs/launcher_*
+runs/live.pid
+runs/final_eval.json
+deck_assets/

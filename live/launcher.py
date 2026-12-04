@@ -1,0 +1,216 @@
+"""Open Clash Royale on the device, start a TRAINING match, and hand over to the agent.
+
+    python -m live.launcher [--serial ...] [--dry-run]
+
+Used by the dashboard's "Start match" button. It only ever presses buttons it has positively
+recognised (templates in templates/ui/, regions in config/launcher.json):
+  * result screen  -> OK
+  * home screen WITH the "Training Progress ... to unlock multiplayer battles" banner -> Battle
+    (while that banner shows, Battle starts a tutorial training match)
+  * home screen WITHOUT that banner -> menu -> Training Camp. It never presses Battle there,
+    because Battle would start a multiplayer match.
+As soon as the arena is on screen it starts `live.play` (live, headless) and exits.
+Progress is written to runs/launcher_status.json for the dashboard.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import cv2
+
+from live.calibrate import Calibration
+from live.device import ADB, ScreencapCapture, adb, pick_serial
+from live.perception import screen_state
+
+ROOT = Path(__file__).resolve().parent.parent
+STATUS = ROOT / "runs" / "launcher_status.json"
+UI = ROOT / "templates" / "ui"
+
+
+def status(state: str, msg: str):
+    STATUS.parent.mkdir(exist_ok=True)
+    tmp = STATUS.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ts": time.time(), "state": state, "msg": msg}))
+    os.replace(tmp, STATUS)
+    print(f"[launcher] {state}: {msg}", flush=True)
+
+
+class Matcher:
+    def __init__(self, cfg):
+        self.regions = cfg["templates"]
+        self.tpl = {k: cv2.imread(str(UI / f"{k}.png")) for k in self.regions}
+        self.size = cfg["frame_size"]
+
+    def score(self, img, name, margin=8):
+        t = self.tpl.get(name)
+        if t is None:
+            return 0.0
+        if [img.shape[1], img.shape[0]] != self.size:
+            img = cv2.resize(img, tuple(self.size))
+        x0, y0, x1, y1 = self.regions[name]
+        roi = img[max(0, y0 - margin): y1 + margin, max(0, x0 - margin): x1 + margin]
+        if roi.shape[0] < t.shape[0] or roi.shape[1] < t.shape[1]:
+            return 0.0
+        return float(cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED).max())
+
+    def has(self, img, name, thr=0.75):
+        return self.score(img, name) >= thr
+
+
+AGENT_PID = ROOT / "runs" / "live.pid"
+LAUNCHER_PID = ROOT / "runs" / "launcher.pid"
+
+
+def _alive(pidfile: Path) -> bool:
+    try:
+        os.kill(int(pidfile.read_text()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def agent_running() -> bool:
+    return _alive(AGENT_PID)
+
+
+def start_agent(cfg, serial, dry_run):
+    ckpt = cfg.get("ckpt", "checkpoints/ppo/final.pt")
+    if not (ROOT / ckpt).exists():
+        ckpt = "checkpoints/bc/final.pt"
+    cmd = [sys.executable, "-u", "-m", "live.play", "--ckpt", ckpt, "--no-window", "--serial", serial,
+           "--deck", cfg.get("deck", "auto"), "--dismiss-tutorial"] + (["--dry-run"] if dry_run else [])
+    (ROOT / "logs").mkdir(exist_ok=True)
+    log = open(ROOT / "logs" / "live_auto.log", "a")
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    AGENT_PID.write_text(str(proc.pid))  # mark it running at once, so a second click cannot start a duplicate
+    return ckpt
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial")
+    ap.add_argument("--dry-run", action="store_true", help="start the agent in dry-run (no card taps)")
+    ap.add_argument("--timeout", type=float, default=150)
+    ap.add_argument("--restart-agent", action="store_true", help="restart a running agent (needed after labelling new card templates)")
+    a = ap.parse_args()
+    try:
+        cfg = json.loads((ROOT / "config" / "launcher.json").read_text())
+        serial = a.serial or cfg.get("serial") or pick_serial()
+    except SystemExit as e:
+        status("error", str(e))
+        return 1
+    cal = Calibration.load()
+    m = Matcher(cfg)
+    taps = cfg["taps"]
+    tap = lambda name: adb("shell", "input", "tap", str(taps[name][0]), str(taps[name][1]), serial=serial)
+    cap = ScreencapCapture(serial)
+
+    # Only one Start match at a time: a second click must not fight the first.
+    if _alive(LAUNCHER_PID) and int(LAUNCHER_PID.read_text()) != os.getpid():
+        print("[launcher] another Start match is already in progress; leaving it alone", flush=True)
+        return 0
+    LAUNCHER_PID.write_text(str(os.getpid()))
+    try:
+        return run(a, cfg, serial, cal, m, taps, tap, cap)
+    finally:
+        LAUNCHER_PID.unlink(missing_ok=True)
+
+
+def run(a, cfg, serial, cal, m, taps, tap, cap):
+    # The agent is also the dashboard's live feed, so keep it running through the menus. It only
+    # taps while a battle is on screen, so it cannot interfere with the launcher's menu taps.
+    if a.restart_agent and agent_running():
+        (ROOT / "runs" / "live.stop").touch()
+        t_stop = time.time()
+        while agent_running() and time.time() - t_stop < 5:
+            time.sleep(0.2)
+    ckpt = cfg.get("ckpt", "?")
+    if not agent_running():
+        ckpt = start_agent(cfg, serial, a.dry_run)
+
+    status("opening", "Opening Clash Royale on the phone")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", serial=serial)
+    adb("shell", "am", "start", "-n", cfg["activity"], serial=serial)
+    t_end = time.time() + a.timeout
+    tried_camp = battle_presses = 0
+    while time.time() < t_end:
+        try:
+            img = cap.grab()
+        except Exception as e:
+            status("waiting", f"Could not read the screen yet ({e})")
+            time.sleep(1)
+            continue
+        c = cal if tuple(cal.size) == (img.shape[1], img.shape[0]) else cal.scaled_to(img.shape[1], img.shape[0])
+        scr = screen_state(img, c, cfg.get("tutorial_dialog_roi"))
+        # on the battle screen: river visible, or a tutorial dialog over it, or the elixir bar showing
+        # (the agent re-checks every frame before it taps, so starting it early is harmless)
+        if scr["arena"] or scr["dialog"] or scr["hud"]:
+            if not agent_running():
+                ckpt = start_agent(cfg, serial, a.dry_run)
+            status("in_battle", f"Match started. The agent ({ckpt}) is playing" + (" in dry-run (no taps)." if a.dry_run else "."))
+            return 0
+        if m.has(img, "result_ok"):
+            status("menu", "Closing the last match's result screen")
+            tap("result_ok")
+            time.sleep(3)
+            continue
+        if m.has(img, "training_confirm", 0.85):
+            status("menu", "Training Camp asks 'start a training match?': pressing OK (no rewards, not multiplayer)")
+            tap("training_confirm_ok")
+            time.sleep(4)
+            continue
+        camp_on, camp_off = m.score(img, "menu_training_camp"), m.score(img, "menu_training_camp_locked")
+        if max(camp_on, camp_off) >= 0.8:  # the side menu is open (the two button states score ~0.87 on each other)
+            if camp_off > camp_on:
+                status("error", "Training Camp is still locked in the menu. Not pressing Battle (it would start a multiplayer match).")
+                adb("shell", "input", "keyevent", "KEYCODE_BACK", serial=serial)
+                return 2
+            status("menu", "Side menu open: pressing Training Camp")
+            tap("menu_training_camp")
+            time.sleep(2.5)
+            continue
+        if m.has(img, "home_nav"):
+            if m.has(img, "training_banner"):
+                if battle_presses >= 3:
+                    status("error", "Pressed Battle 3 times and no match started. The game's tutorial probably wants another step first "
+                                    "(follow the pointing hand on the phone, e.g. upgrade a card), then press Start match again.")
+                    return 2
+                battle_presses += 1
+                status("menu", "Home screen with the Training Progress banner: pressing Battle (a training match)")
+                tap("battle_button")
+                time.sleep(4)
+                continue
+            # Tutorial finished: Battle now means multiplayer. Use Training Camp from the menu instead.
+            if tried_camp >= 4:
+                cv2.imwrite(str(ROOT / "runs" / "launcher_debug.png"), img)
+                status("error", "Opened the menu 4 times but no training match started. Not pressing Battle. Check the phone "
+                                f"(scores: camp {camp_on:.2f}, locked {camp_off:.2f}; screenshot in runs/launcher_debug.png).")
+                return 2
+            tried_camp += 1
+            status("menu", "No training banner, so not pressing Battle. Opening the side menu for Training Camp")
+            tap("menu_button")
+            time.sleep(2)
+            continue
+        if m.has(img, "nav_battle_tab", 0.8):
+            status("menu", "Another menu tab is open: switching to the Battle tab (the home screen)")
+            tap("nav_battle_tab")
+            time.sleep(2.5)
+            continue
+        status("waiting", "Waiting for a screen I recognise (loading, or a pop-up I won't press)")
+        time.sleep(1)
+    try:
+        cv2.imwrite(str(ROOT / "runs" / "launcher_debug.png"), img)
+    except Exception:
+        pass
+    status("error", "Timed out on a screen I don't recognise (saved to runs/launcher_debug.png). Clear it on the phone, then press Start match again.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

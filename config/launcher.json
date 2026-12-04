@@ -1,0 +1,91 @@
+{
+ "package": "com.supercell.clashroyale",
+ "activity": "com.supercell.clashroyale/com.supercell.titan.GameApp",
+ "frame_size": [
+  1080,
+  2460
+ ],
+ "templates": {
+  "training_banner": [
+   340,
+   405,
+   795,
+   492
+  ],
+  "home_nav": [
+   460,
+   2400,
+   620,
+   2450
+  ],
+  "result_ok": [
+   410,
+   2020,
+   670,
+   2135
+  ],
+  "menu_training_camp_locked": [
+   430,
+   700,
+   870,
+   790
+  ],
+  "nav_battle_tab": [
+   565,
+   2305,
+   665,
+   2415
+  ],
+  "menu_training_camp": [
+   430,
+   700,
+   870,
+   790
+  ],
+  "training_confirm": [
+   190,
+   1195,
+   890,
+   1265
+  ]
+ },
+ "taps": {
+  "battle_button": [
+   555,
+   2030
+  ],
+  "result_ok": [
+   540,
+   2076
+  ],
+  "menu_button": [
+   983,
+   322
+  ],
+  "menu_training_camp": [
+   645,
+   744
+  ],
+  "tutorial_dialog": [
+   710,
+   1700
+  ],
+  "nav_battle_tab": [
+   615,
+   2360
+  ],
+  "training_confirm_ok": [
+   735,
+   1440
+  ]
+ },
+ "tutorial_dialog_roi": [
+  520,
+  1560,
+  900,
+  1840
+ ],
+ "ckpt": "checkpoints/ppo/final.pt",
+ "deck": "auto",
+ "note": "Device-specific (Redmi 13 5G, 1080x2460). Template images live in templates/ui/ (not tracked)."
+}

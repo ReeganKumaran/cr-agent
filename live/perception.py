@@ -176,6 +176,20 @@ def tower_bar_hp(img, cal: Calibration, side, k):
     return float(np.clip((idx[-1] + 1) / w, 0, 1))
 
 
+def tower_roof(img, cal: Calibration, side, k):
+    """Fraction of roof-coloured pixels (blue for us, red for the enemy) around tower k.
+    Measured on real frames: about 0.16-0.20 (ours) / 0.10 (enemy) when standing, 0.0 for rubble."""
+    x, y = TOWER_POS[side][k]
+    (x0, y0), (x1, y1) = cal.tile_to_px(x - 1.3, y - 2.4), cal.tile_to_px(x + 1.3, y + 0.3)
+    roi = img[max(0, int(y0)): int(y1), max(0, int(x0)): int(x1)]
+    if roi.size == 0:
+        return 1.0
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    hh, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    col = ((hh >= 100) & (hh <= 118) & (s > 120) & (v > 100)) if side == "my" else (((hh >= 165) | (hh <= 6)) & (s > 120) & (v > 100))
+    return float(col.mean())
+
+
 # ------------------------------------------------------------------ all together
 class Perceiver:
     def __init__(self, cal: Calibration, deck, unit_model=UNIT_MODEL):
@@ -185,11 +199,14 @@ class Perceiver:
         self.units = UnitDetector(unit_model)
         self.tracker = DeckTracker(self.deck)
         self.towers = {"my": [1.0, 1.0, 1.0], "enemy": [1.0, 1.0, 1.0]}
+        self.gone_since = {"my": [None, None], "enemy": [None, None]}
+        self.unit_source = "detector" if self.units.ok else "badges"
         self.t_start = time.time()
 
     def reset_clock(self):
         self.t_start = time.time()
         self.towers = {"my": [1.0, 1.0, 1.0], "enemy": [1.0, 1.0, 1.0]}
+        self.gone_since = {"my": [None, None], "enemy": [None, None]}
         self.tracker = DeckTracker(self.deck)
 
     def __call__(self, img):
@@ -202,11 +219,28 @@ class Perceiver:
             hand.append(c); scores.append(sc)
         nxt = self.tracker.update(hand)
         units, towers_det = self.units.detect(img, cal)
-        for side in ("my", "enemy"):
-            for k in range(3):
-                hp = tower_bar_hp(img, cal, side, k)
-                if hp is not None:
-                    self.towers[side][k] = hp
+        # Only trust arena readings while the battle HUD is on screen: result banners, menus and
+        # tutorial dialogs otherwise produce junk tower values and phantom troops.
+        hud = screen_state(img, cal)["hud"]
+        if hud and not self.units.ok:
+            # no trained detector: enemy troops from their crimson level badges (positions only)
+            units = [dict(u, label="enemy troop") for u in detect_badges(img, cal) if u["side"] == "enemy"][:40]
+        if hud:
+            now = time.time()
+            for side in ("my", "enemy"):
+                for k in range(3):
+                    if self.towers[side][k] <= 0:
+                        continue  # a destroyed tower stays destroyed for the rest of the match
+                    hp = tower_bar_hp(img, cal, side, k)
+                    if hp is not None:
+                        self.towers[side][k] = hp
+                    if k < 2:  # princess tower gone? its roof colour disappears (must hold for 1.5 s)
+                        if tower_roof(img, cal, side, k) < (0.05 if side == "my" else 0.02):
+                            self.gone_since[side][k] = self.gone_since[side][k] or now
+                            if now - self.gone_since[side][k] > 1.5:
+                                self.towers[side][k] = 0.0
+                        else:
+                            self.gone_since[side][k] = None
         # A detector that sees towers can also tell us which ones are gone.
         if towers_det:
             for side in ("my", "enemy"):
@@ -227,17 +261,99 @@ def draw_perception(img, p, fps=None):
     for u in p["units"]:
         x0, y0, x1, y1 = map(int, u["box"])
         color = (255, 160, 0) if u["side"] == "my" else (0, 0, 255)
+        if "label" in u:  # troop found by its level badge: bright ring on the badge, dot where it stands
+            r = max(9, int(0.9 * (x1 - x0)))
+            cv2.circle(out, ((x0 + x1) // 2, (y0 + y1) // 2), r, (0, 0, 0), 4)
+            cv2.circle(out, ((x0 + x1) // 2, (y0 + y1) // 2), r, (0, 255, 255), 2)
+            fx, fy = cal.tile_to_px(u["x"], u["y"])
+            cv2.circle(out, (int(fx), int(fy)), 4, (0, 0, 255), -1)
+            continue
         cv2.rectangle(out, (x0, y0), (x1, y1), color, 2)
-        cv2.putText(out, f"{u['card']} ({u['x']:.0f},{u['y']:.0f})", (x0, y0 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
+        if "label" not in u:  # badge detections are just boxed; a trained detector also names the troop
+            cv2.putText(out, f"{u['card']} ({u['x']:.0f},{u['y']:.0f})", (x0, y0 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
     for s, (c, sc) in enumerate(zip(p["hand"], p["hand_scores"])):
         x, y = map(int, cal.hand[s])
         cv2.putText(out, f"{c or '?'} {sc:.2f}", (x - 40, y - int(cal.card_h / 2) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     lines = [f"elixir {p['elixir']:.1f}", f"next {p['next_card']}", f"t {p['time']:.0f}s",
              f"towers me {['%.2f' % v for v in p['towers']['my']]}", f"enemy {['%.2f' % v for v in p['towers']['enemy']]}",
-             f"units {len(p['units'])}  perceive {p['perceive_ms']:.0f} ms"]
+             f"enemy troops seen {sum(u['side'] == 'enemy' for u in p['units'])}  perceive {p['perceive_ms']:.0f} ms"]
     if fps is not None:
         lines.append(f"FPS {fps:.1f}")
     for i, ln in enumerate(lines):
         cv2.putText(out, ln, (10, 30 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
         cv2.putText(out, ln, (10, 30 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
     return out
+
+
+# ------------------------------------------------------------------ which screen is this?
+def screen_state(img, cal: Calibration, dialog_roi=None):
+    """Cheap colour checks, valid at any capture resolution (`cal` must match `img`).
+      arena  : the river is visible where the calibration says it is -> we are on the battle screen
+      hud    : the elixir bar (purple fill or its dark-blue track) is visible -> cards can be played
+      dialog : a white tutorial speech bubble covers the lower arena (only meaningful when arena)
+    The agent only acts when arena and hud are both true, so it can never tap in menus."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h, w = img.shape[:2]
+    pts = [cal.tile_to_px(x, 16.75) for x in np.linspace(5.2, 12.8, 40)]
+    px = np.array([hsv[min(h - 1, int(y)), min(w - 1, int(x))] for x, y in pts]).astype(int)
+    water = float(((px[:, 0] >= 88) & (px[:, 0] <= 105) & (px[:, 1] > 150) & (px[:, 2] > 150)).mean())
+    (x0, y0), (x1, y1) = cal.elixir
+    xs = np.linspace(x0 + 0.014 * (x1 - x0), x1 - 0.014 * (x1 - x0), 80).astype(int).clip(0, w - 1)
+    row = hsv[min(h - 1, int(y0)), xs].astype(int)
+    bar = float((((row[:, 0] >= 125) & (row[:, 0] <= 170) & (row[:, 1] > 70))
+                 | ((row[:, 0] >= 100) & (row[:, 0] <= 120) & (row[:, 1] > 180) & (row[:, 2] < 190))).mean())
+    bubble = 0.0
+    if dialog_roi is not None:
+        sx, sy = w / cal.d.get("device_size", cal.size)[0], h / cal.d.get("device_size", cal.size)[1]
+        bx0, by0, bx1, by1 = dialog_roi
+        b = hsv[int(by0 * sy): int(by1 * sy), int(bx0 * sx): int(bx1 * sx)]
+        if b.size:
+            bubble = float(((b[..., 1] < 35) & (b[..., 2] > 225)).mean())
+    arena = water >= 0.8
+    # the tutorial intro shows the bubble over a zoomed-out arena, so only part of the river lines up
+    return {"arena": arena, "hud": bar >= 0.8, "dialog": bubble >= 0.7 and water >= 0.3,
+            "water": water, "bar": bar, "bubble": bubble}
+
+
+# ------------------------------------------------------------------ troops from their level badges
+def detect_badges(img, cal: Calibration):
+    """Find troops without a trained detector: every troop carries a small level badge, crimson for
+    the enemy and blue for us. Returns unit dicts like UnitDetector (card type is unknown, so a
+    generic ground troop is reported). Coarse on purpose: it gives the policy positions to react to."""
+    h, w = img.shape[:2]
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    tile_w = abs(cal.tile_to_px(1, 16)[0] - cal.tile_to_px(0, 16)[0])
+    tile_h = abs(cal.tile_to_px(0, 17)[1] - cal.tile_to_px(0, 16)[1])
+    lo, hi = 0.36 * tile_w, 0.80 * tile_w  # a badge is about 0.55 tile wide
+    masks = {
+        "enemy": ((hh >= 166) | (hh <= 3)) & (ss >= 150) & (vv >= 150),
+        "my": (hh >= 100) & (hh <= 116) & (ss >= 150) & (vv >= 170),
+    }
+    # ignore the tower health bars and the towers themselves (same colours)
+    blocked = np.zeros((h, w), bool)
+    for side in ("my", "enemy"):
+        for k, (tx, ty) in enumerate(TOWER_POS[side]):
+            r = 2.1 if k < 2 else 2.6
+            (x0, y0), (x1, y1) = cal.tile_to_px(tx - r, ty - (3.9 if side == "enemy" else 2.6)), cal.tile_to_px(tx + r, ty + 1.6)
+            blocked[max(0, int(y0)): int(y1), max(0, int(x0)): int(x1)] = True
+    units = []
+    for side, mask in masks.items():
+        m = (mask & ~blocked).astype(np.uint8)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+        for i in range(1, n):
+            x, y, bw, bh, area = stats[i]
+            if not (lo <= bh <= hi) or bw < lo or area < 0.45 * lo * lo:
+                continue
+            if bw > hi:      # badge with its health bar attached: the badge is the left end
+                bw = bh
+            if area < 0.5 * bw * bh and bw == bh:
+                pass
+            cx, cy = x + bw / 2, y + bh / 2
+            tx, ty = cal.px_to_tile(cx, cy)
+            ty += 1.3        # the badge floats above the troop's feet
+            if not (0 <= tx <= 18 and 0.5 <= ty <= 31.5):
+                continue
+            units.append({"card": "knight", "side": side, "x": float(tx), "y": float(ty), "hp": 1.0, "conf": 0.5,
+                          "box": [float(x), float(y), float(x + bw), float(y + bh)]})
+    return units

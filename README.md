@@ -8,19 +8,12 @@ No pre-trained gameplay or policy weights are used anywhere.
 > **Use only Training Camp or Friendly Battles, on a secondary account.** Automating the game
 > can break Supercell's Terms of Service.
 
-## Results so far
+## Results
+che
+For reference, the built-in bot mirrored onto our side wins 44.5% (same deck, 200 games).
+The per-epoch curve in `runs/metrics.jsonl` uses 200 fixed seeds per epoch, so single epochs swing by several points (PPO epochs ranged from 37% to 61.5%).
 
-Each eval is 200 fixed-seed games against the simulator's built-in bot, with the same deck on both sides. At 200 games a win rate is accurate to about ±3.5 points.
-
-| Policy | Win rate vs bot |
-|---|---|
-| Random legal actions | 0% (0/200) |
-| Model at random init (epoch 0) | 0% |
-| Teacher: the built-in bot mirrored onto our side | 44.5% |
-| After imitation, epoch 1 → 4 | 46.0% → **50.0%** |
-| After PPO | see `runs/metrics.jsonl` (training in progress) |
-
-Speed: about 120 headless games per second on an Apple M5, with 8 Node workers.
+Speed: about 120 headless games per second on an Apple M5 with 8 Node workers; a PPO epoch takes about 80 seconds.
 
 ## Layout
 
@@ -83,7 +76,21 @@ play/wait vs card decoding. No code or weights from it are used.
 - **Units**: a **YOLOv8n detector**, trained on a Roboflow Clash Royale dataset (`live/train_yolo.py`).
   - This is a **perception model** (pixels → boxes). It makes no decisions.
   - By default it starts from Ultralytics' COCO-pretrained `yolov8n.pt` (generic object detection). `--init scratch` trains it from random weights instead.
-- **Tower HP**: rough, from the width of the coloured health bar.
+- **Enemy troops without the detector**: until that detector is trained, enemy troop positions are read from their crimson level badges (`detect_badges`). This gives positions only, not troop types, and our own troops are not seen.
+- **Tower HP**: rough, from the width of the coloured health bar. A destroyed princess tower is detected when its roof colour disappears.
+
+### On the phone so far
+
+Four matches, all against the game's own trainers (tutorial and Training Camp):
+
+| Match | What the agent could see | Result |
+|---|---|---|
+| Tutorial | elixir, hand, towers | Won 3–0 |
+| Training Camp | elixir, hand, towers | Lost 1–2 (overtime) |
+| Training Camp | elixir, hand, towers | Lost 0–3 |
+| Training Camp | + enemy troop positions | Won 3–1 (overtime) |
+
+In the 0–3 loss, 15 of its 17 plays were attacks at one bridge and none were defensive. With enemy positions visible, 9 of 29 plays were defensive. One match after the change is not proof.
 
 Use the deck the agent trained with, so the sim matches the real game:
 **Knight, Archers, Giant, Fireball, Musketeer, Mini P.E.K.K.A, Baby Dragon, Arrows.**

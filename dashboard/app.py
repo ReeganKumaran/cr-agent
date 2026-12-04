@@ -6,6 +6,8 @@ Reads runs/metrics.jsonl (training) and runs/live.jsonl (live play).
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -19,6 +21,8 @@ METRICS = ROOT / "runs" / "metrics.jsonl"
 LIVE = ROOT / "runs" / "live.jsonl"
 LIVE_FRAME = ROOT / "runs" / "live_frame.jpg"
 LIVE_STATE = ROOT / "runs" / "live_state.json"
+LAUNCH_STATUS = ROOT / "runs" / "launcher_status.json"
+LIVE_STOP = ROOT / "runs" / "live.stop"
 try:
     CARD_NAMES = {k: v["name"] for k, v in json.loads((ROOT / "config" / "cards.json").read_text())["card_meta"].items()}
 except Exception:
@@ -64,6 +68,22 @@ def card_name(c):
 @st.fragment(run_every=1.0)
 def live_phone_view():
     st.subheader("Live phone view")
+    b1, b2, b3 = st.columns([1, 1, 4])
+    if b1.button("Start match", type="primary", help="Opens Clash Royale on the phone, starts a training match and lets the agent play it"):
+        (ROOT / "logs").mkdir(exist_ok=True)
+        subprocess.Popen([sys.executable, "-u", "-m", "live.launcher"], cwd=ROOT, stdout=open(ROOT / "logs" / "launcher.log", "a"),
+                         stderr=subprocess.STDOUT, start_new_session=True)
+        st.toast("Starting a training match on the phone")
+    if b2.button("Stop agent", help="Stops the agent; the game itself keeps running"):
+        LIVE_STOP.touch()
+        st.toast("Agent stopping")
+    try:
+        ls = json.loads(LAUNCH_STATUS.read_text())
+        ago = time.time() - ls["ts"]
+        line = f"Start match: {ls['msg']} ({ago:.0f} s ago)"
+        (b3.error if ls["state"] == "error" else b3.success if ls["state"] == "in_battle" else b3.info)(line)
+    except Exception:
+        b3.caption("Start match only starts training matches. It never presses Battle once multiplayer is unlocked.")
     try:
         state = json.loads(LIVE_STATE.read_text())
         frame = LIVE_FRAME.read_bytes()
@@ -79,14 +99,23 @@ def live_phone_view():
         decision += f" (held: {state['skip']})"
 
     left, mid, right = st.columns([0.9, 1.2, 0.9])
+    live_stream = state.get("stream") if age <= 3 else None  # the agent's own video stream, when it is running
     with left:
-        st.image(frame, width=330)
-        st.caption("Phone screen with what the agent reads: hand, elixir, tower HP. The yellow box and arrow are its intended play.")
+        if live_stream:
+            # an <img> on an MJPEG stream: the browser keeps it playing, Streamlit never redraws it
+            st.markdown(f'<img src="{live_stream}/phone?pid={state.get("pid")}" width="330" height="754" '
+                        f'style="border-radius:8px;object-fit:contain;background:#000" alt="Live phone screen">', unsafe_allow_html=True)
+        else:
+            st.image(frame, width=330)
+        st.caption("Phone screen with what the agent reads: hand, elixir, tower HP. Yellow rings mark enemy troops it has detected. The yellow box and arrow are its intended play.")
     with mid:
-        m1, m2, m3 = st.columns(3)
+        m1, m2, m3, m4 = st.columns(4)
         m1.metric("Mode", state.get("mode", "?") + (" (paused)" if state.get("paused") else ""))
         m2.metric("Loop time", f"{state['latency_ms']['total']:.0f} ms")
         m3.metric("Elixir read", f"{state['elixir']:.1f}")
+        m4.metric("Enemies seen", f"{state.get('units', 0)}" if state.get("in_battle") else "no battle",
+                  help="Found by a colour rule on the enemy's level badges: positions only, not troop types")
+        st.caption(f"Screen: {state.get('screen', 'unknown')}. Policy: {state.get('ckpt', '?')}")
         st.markdown(f"**Model decision:** {decision}")
         hand = state.get("hand", [None] * 4)
         probs = state.get("probs", [1, 0, 0, 0, 0])
@@ -108,18 +137,31 @@ def live_phone_view():
         st.caption("Play-or-wait is near-greedy (temperature 0.1), so these are usually close to 0% or 100%. A slot with an unrecognised card can never be chosen.")
         tw = state.get("towers", {})
         info = pd.DataFrame({
-            "Read from screen": ["Hand", "Next card (inferred)", "My towers L / R / King", "Enemy towers L / R / King", "Units detected", "Battle clock"],
+            "Read from screen": ["Hand", "Next card (inferred)", "My towers L / R / King", "Enemy towers L / R / King", "Troops seen", "Battle clock"],
             "Value": [", ".join(card_name(c) for c in hand), card_name(state.get("next_card")),
                       " / ".join(f"{v:.0%}" for v in tw.get("my", [])), " / ".join(f"{v:.0%}" for v in tw.get("enemy", [])),
-                      f"{state.get('units', 0)}" + ("" if state.get("unit_detector") else " (no unit detector trained yet)"),
+                      f"{state.get('units', 0)}" + (" enemy troops (from level badges, type unknown)" if state.get("unit_source") == "badges"
+                                                         else "" if state.get("unit_detector") else " (no unit detector trained yet)"),
                       f"{state.get('battle_t', 0):.0f} s"]})
         st.dataframe(info, hide_index=True, use_container_width=True)
     with right:
         tp = state.get("tile_probs")
         if tp is None:
-            st.caption("No playable card recognised, so there is no placement map.")
+            st.markdown("**Placement map**")
         else:
             st.markdown(f"**Where it would place {card_name(state.get('tile_card'))}**")
+        if live_stream:
+            st.markdown(f'<img src="{live_stream}/map?pid={state.get("pid")}" width="252" height="448" '
+                        f'style="border-radius:6px" alt="Placement map">', unsafe_allow_html=True)
+            if tp is not None and state.get("tile_best"):
+                bc, br = state["tile_best"]
+                st.caption(f"Darker blue = more likely tile, scaled to the best one: tile ({bc}, {br}) at {state.get('tile_max', 0):.0%}. "
+                           "Top = enemy side. Red dots are enemy troops the agent sees. Blue outlines are my towers, red are the enemy's; the yellow box is the tile being played.")
+            else:
+                st.caption("Appears when the model has a card it wants to play. Red dots are enemy troops the agent sees. Top = enemy side.")
+        elif tp is None:
+            st.caption("No live feed, so there is no placement map.")
+        else:
             tdf = pd.DataFrame([(i % 18, i // 18, v) for i, v in enumerate(tp)], columns=["col", "row", "prob"])
             heat = alt.Chart(tdf).mark_rect(stroke="#00000010", strokeWidth=0.5).encode(
                 x=alt.X("col:O", title=None, axis=alt.Axis(labels=False, ticks=False)),
@@ -128,8 +170,7 @@ def live_phone_view():
                 tooltip=[alt.Tooltip("col:O", title="Col"), alt.Tooltip("row:O", title="Row"), alt.Tooltip("prob:Q", format=".1%", title="Probability")])
             riv, twr = arena_overlay()
             st.altair_chart((heat + riv + twr).properties(width=250, height=444), use_container_width=False)
-            st.caption("Top = enemy side. Darker = more likely tile for this card.")
-
+            st.caption("Last map before the feed stopped. Top = enemy side. Darker = more likely tile.")
 
 rows = read_jsonl(METRICS)
 live = read_jsonl(LIVE)
