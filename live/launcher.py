@@ -62,6 +62,22 @@ class Matcher:
     def has(self, img, name, thr=0.75):
         return self.score(img, name) >= thr
 
+    def locate(self, img, name, region):
+        """Best match of a template anywhere inside region (frame coords) -> (score, (cx, cy)) in frame coords.
+        Used for menu buttons whose position shifts as the account unlocks more menu entries."""
+        t = self.tpl.get(name)
+        if t is None:
+            return 0.0, None
+        if [img.shape[1], img.shape[0]] != self.size:
+            img = cv2.resize(img, tuple(self.size))
+        x0, y0, x1, y1 = region
+        roi = img[max(0, y0): y1, max(0, x0): x1]
+        if roi.shape[0] < t.shape[0] or roi.shape[1] < t.shape[1]:
+            return 0.0, None
+        res = cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED)
+        _, best, _, (bx, by) = cv2.minMaxLoc(res)
+        return float(best), (max(0, x0) + bx + t.shape[1] // 2, max(0, y0) + by + t.shape[0] // 2)
+
 
 AGENT_PID = ROOT / "runs" / "live.pid"
 LAUNCHER_PID = ROOT / "runs" / "launcher.pid"
@@ -139,6 +155,7 @@ def run(a, cfg, serial, cal, m, taps, tap, cap):
     adb("shell", "am", "start", "-n", cfg["activity"], serial=serial)
     t_end = time.time() + a.timeout
     tried_camp = battle_presses = 0
+    menu_tapped = False
     while time.time() < t_end:
         try:
             img = cap.grab()
@@ -165,15 +182,35 @@ def run(a, cfg, serial, cal, m, taps, tap, cap):
             tap("training_confirm_ok")
             time.sleep(4)
             continue
-        camp_on, camp_off = m.score(img, "menu_training_camp"), m.score(img, "menu_training_camp_locked")
+        # The Training Camp entry moves down the side menu as the account unlocks more entries, so search the
+        # whole menu panel instead of one fixed strip, and tap where it was found.
+        panel = cfg.get("menu_panel", [0, 250, cfg["frame_size"][0], 2300])
+        camp_on, camp_xy = m.locate(img, "menu_training_camp", panel)
+        camp_off, _ = m.locate(img, "menu_training_camp_locked", panel)
         if max(camp_on, camp_off) >= 0.8:  # the side menu is open (the two button states score ~0.87 on each other)
+            menu_tapped = False
             if camp_off > camp_on:
                 status("error", "Training Camp is still locked in the menu. Not pressing Battle (it would start a multiplayer match).")
                 adb("shell", "input", "keyevent", "KEYCODE_BACK", serial=serial)
                 return 2
-            status("menu", "Side menu open: pressing Training Camp")
-            tap("menu_training_camp")
+            sx, sy = img.shape[1] / cfg["frame_size"][0], img.shape[0] / cfg["frame_size"][1]
+            status("menu", f"Side menu open: pressing Training Camp at ({camp_xy[0]}, {camp_xy[1]})")
+            adb("shell", "input", "tap", str(int(camp_xy[0] * sx)), str(int(camp_xy[1] * sy)), serial=serial)
             time.sleep(2.5)
+            continue
+        if menu_tapped:
+            # We pressed the menu button last time and still cannot find Training Camp. Pressing the menu button
+            # again would close the menu (open/close/open/close), so save what the open menu looks like instead.
+            menu_tapped = False
+            cv2.imwrite(str(ROOT / "runs" / "launcher_menu_debug.png"), img)
+            if tried_camp >= 2:
+                adb("shell", "input", "keyevent", "KEYCODE_BACK", serial=serial)
+                status("error", "Opened the side menu but could not find the Training Camp entry "
+                                f"(best scores: camp {camp_on:.2f}, locked {camp_off:.2f}). Not pressing Battle. "
+                                "What the menu looked like: runs/launcher_menu_debug.png")
+                return 2
+            adb("shell", "input", "keyevent", "KEYCODE_BACK", serial=serial)  # close whatever opened, then retry
+            time.sleep(1.5)
             continue
         if m.has(img, "home_nav"):
             if m.has(img, "training_banner"):
@@ -195,6 +232,7 @@ def run(a, cfg, serial, cal, m, taps, tap, cap):
             tried_camp += 1
             status("menu", "No training banner, so not pressing Battle. Opening the side menu for Training Camp")
             tap("menu_button")
+            menu_tapped = True
             time.sleep(2)
             continue
         if m.has(img, "nav_battle_tab", 0.8):
