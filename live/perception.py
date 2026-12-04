@@ -1,0 +1,234 @@
+"""Real screen -> the same perceived state the simulator exposes.
+
+  elixir : purple pixels along the calibrated bar -> 0..10
+  hand   : template match of the 4 slot crops against templates/hand/<card_id>/*.png
+  units  : YOLOv8n detector (models/units.pt, trained by live/train_yolo.py) -> tiles + side
+  towers : rough HP from the width of the coloured health bar above each tower
+
+The YOLO detector is a perception model (pixels -> boxes). It makes no gameplay decisions;
+the policy is trained from random init in the simulator.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from live.calibrate import Calibration
+from live.obs_builder import CARD_IDS, TOWER_POS, DeckTracker
+
+ROOT = Path(__file__).resolve().parent.parent
+TEMPLATES = ROOT / "templates" / "hand"
+UNIT_MODEL = ROOT / "models" / "units.pt"
+TPL_SIZE = (64, 80)
+
+
+# ------------------------------------------------------------------ elixir
+def read_elixir(img, cal: Calibration, n=200):
+    """Fraction of the bar (from the left) that is elixir-purple, x10."""
+    (x0, y0), (x1, y1) = cal.elixir
+    xs = np.linspace(x0, x1, n).astype(int).clip(0, img.shape[1] - 1)
+    ys = np.linspace(y0, y1, n).astype(int).clip(0, img.shape[0] - 1)
+    # sample a 3-px tall strip for robustness against the segment dividers
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    filled = np.zeros(n, dtype=bool)
+    for dy in (-2, 0, 2):
+        px = hsv[(ys + dy).clip(0, img.shape[0] - 1), xs]
+        h, s, v = px[:, 0].astype(int), px[:, 1].astype(int), px[:, 2].astype(int)
+        filled |= (h >= 125) & (h <= 170) & (s >= 70) & (v >= 90)
+    # the bar fills left->right: take the last index where a mostly-filled run ends
+    k = np.convolve(filled.astype(float), np.ones(5) / 5, mode="same") > 0.5
+    idx = np.flatnonzero(k)
+    frac = (idx[-1] + 1) / n if len(idx) else 0.0
+    return round(min(10.0, frac * 10), 1)
+
+
+# ------------------------------------------------------------------ hand
+class HandMatcher:
+    def __init__(self, deck=None, threshold=0.55):
+        self.threshold = threshold
+        self.templates: list[tuple[str, np.ndarray]] = []
+        if TEMPLATES.exists():
+            for d in sorted(TEMPLATES.iterdir()):
+                if d.is_dir() and (deck is None or d.name in deck):
+                    for f in sorted(d.glob("*.png")):
+                        self.templates.append((d.name, self._prep(cv2.imread(str(f)))))
+
+    @staticmethod
+    def _prep(crop):
+        c = cv2.resize(crop, TPL_SIZE, interpolation=cv2.INTER_AREA)
+        return cv2.GaussianBlur(c, (3, 3), 0).astype(np.float32)
+
+    def match(self, crop):
+        if not self.templates or crop.size == 0:
+            return None, 0.0
+        q = self._prep(crop)
+        best, score = None, -1.0
+        for name, t in self.templates:
+            s = float(cv2.matchTemplate(q, t, cv2.TM_CCOEFF_NORMED)[0, 0])
+            if s > score:
+                best, score = name, s
+        return (best, score) if score >= self.threshold else (None, score)
+
+
+# ------------------------------------------------------------------ units
+def norm_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+ALIASES = {"minipekka": "mini-pekka", "mini-p-e-k-k-a": "mini-pekka", "babydragon": "baby-dragon", "hogrider": "hog-rider",
+           "skeletonarmy": "skeleton-army", "p-e-k-k-a": "pekka", "megaknight": "mega-knight", "royalgiant": "royal-giant",
+           "electrowizard": "electro-wizard", "e-wiz": "electro-wizard", "icewizard": "ice-wizard", "magicarcher": "magic-archer",
+           "elixircollector": "elixir-collector", "elixir-pump": "elixir-collector", "musk": "musketeer", "valk": "valkyrie"}
+SIDE_WORDS = {"my": ("ally", "friendly", "blue", "own", "player", "my"), "enemy": ("enemy", "opponent", "red", "opp")}
+
+
+def class_to_card(name: str):
+    """Map a detector class name to (card_id | 'tower-*' | None, side | None)."""
+    n = norm_name(name)
+    side = None
+    for sd, words in SIDE_WORDS.items():
+        for w in words:
+            if n.startswith(w + "-") or n.endswith("-" + w):
+                side = sd
+                n = re.sub(rf"(^{w}-|-{w}$)", "", n)
+    if "tower" in n:
+        return ("tower-king" if "king" in n else "tower-princess"), side
+    n = ALIASES.get(n.replace("-", ""), ALIASES.get(n, n))
+    return (n if n in CARD_IDS else None), side
+
+
+def bar_side(img, box):
+    """Guess side from the health bar colour just above a box: blue = mine, red = enemy."""
+    x0, y0, x1, y1 = map(int, box)
+    h = max(4, (y1 - y0) // 4)
+    roi = img[max(0, y0 - h): y0 + h // 2, max(0, x0): x1]
+    if roi.size == 0:
+        return "enemy"
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    hh, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    strong = (s > 120) & (v > 120)
+    blue = (strong & (hh >= 95) & (hh <= 125)).sum()
+    red = (strong & ((hh <= 8) | (hh >= 170))).sum()
+    return "my" if blue > red else "enemy"
+
+
+class UnitDetector:
+    def __init__(self, path=UNIT_MODEL, conf=0.35):
+        self.ok = Path(path).exists()
+        self.conf = conf
+        if self.ok:
+            from ultralytics import YOLO
+
+            self.model = YOLO(str(path))
+            self.names = self.model.names
+
+    def detect(self, img, cal: Calibration):
+        if not self.ok:
+            return [], []
+        res = self.model.predict(img, conf=self.conf, imgsz=640, verbose=False)[0]
+        units, towers = [], []
+        for box, c, cf in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.cls.cpu().numpy(), res.boxes.conf.cpu().numpy()):
+            card, side = class_to_card(self.names[int(c)])
+            if card is None:
+                continue
+            side = side or bar_side(img, box)
+            bx, by = (box[0] + box[2]) / 2, box[3] - (box[3] - box[1]) * 0.15  # near the feet
+            tx, ty = cal.px_to_tile(bx, by)
+            d = {"card": card, "side": side, "x": float(np.clip(tx, 0, 18)), "y": float(np.clip(ty, 0, 32)),
+                 "hp": 1.0, "conf": float(cf), "box": box.tolist()}
+            (towers if card.startswith("tower") else units).append(d)
+        return units, towers
+
+
+# ------------------------------------------------------------------ towers
+def tower_bar_hp(img, cal: Calibration, side, k):
+    """Rough HP fraction from the coloured bar above tower k (0=L princess, 1=R, 2=king).
+    Returns None if no bar is visible (full-HP king towers often hide it)."""
+    x, y = TOWER_POS[side][k]
+    half_w = 1.6 if k < 2 else 2.0
+    bar_y = y - (2.2 if k < 2 else 2.6) if side == "enemy" else y - (2.0 if k < 2 else 2.4)
+    (ax, ay), (bx, by) = cal.tile_to_px(x - half_w, bar_y - 0.6), cal.tile_to_px(x + half_w, bar_y + 0.6)
+    roi = img[int(min(ay, by)): int(max(ay, by)), int(min(ax, bx)): int(max(ax, bx))]
+    if roi.size == 0:
+        return None
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    hh, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    strong = (s > 110) & (v > 110)
+    col = strong & (((hh >= 95) & (hh <= 125)) if side == "my" else ((hh <= 8) | (hh >= 170)))
+    cols = col.mean(0) > 0.25
+    if cols.sum() < 3:
+        return None
+    idx = np.flatnonzero(cols)
+    return float(np.clip((idx[-1] - idx[0] + 1) / max(1, roi.shape[1] * 0.85), 0, 1))
+
+
+# ------------------------------------------------------------------ all together
+class Perceiver:
+    def __init__(self, cal: Calibration, deck, unit_model=UNIT_MODEL):
+        self.cal = cal
+        self.deck = list(deck)
+        self.hand = HandMatcher(self.deck)
+        self.units = UnitDetector(unit_model)
+        self.tracker = DeckTracker(self.deck)
+        self.towers = {"my": [1.0, 1.0, 1.0], "enemy": [1.0, 1.0, 1.0]}
+        self.t_start = time.time()
+
+    def reset_clock(self):
+        self.t_start = time.time()
+        self.towers = {"my": [1.0, 1.0, 1.0], "enemy": [1.0, 1.0, 1.0]}
+        self.tracker = DeckTracker(self.deck)
+
+    def __call__(self, img):
+        cal = self.cal if tuple(self.cal.size) == (img.shape[1], img.shape[0]) else self.cal.scaled_to(img.shape[1], img.shape[0])
+        t0 = time.perf_counter()
+        elixir = read_elixir(img, cal)
+        hand, scores = [], []
+        for s in range(4):
+            c, sc = self.hand.match(cal.hand_crop(img, s))
+            hand.append(c); scores.append(sc)
+        nxt = self.tracker.update(hand)
+        units, towers_det = self.units.detect(img, cal)
+        for side in ("my", "enemy"):
+            for k in range(3):
+                hp = tower_bar_hp(img, cal, side, k)
+                if hp is not None:
+                    self.towers[side][k] = hp
+        # A detector that sees towers can also tell us which ones are gone.
+        if towers_det:
+            for side in ("my", "enemy"):
+                for k, (tx, ty) in enumerate(TOWER_POS[side]):
+                    seen = any(np.hypot(d["x"] - tx, d["y"] - ty) < 2.5 for d in towers_det)
+                    if not seen and self.towers[side][k] < 0.25:
+                        self.towers[side][k] = 0.0
+        return {
+            "elixir": elixir, "hand": hand, "hand_scores": scores, "next_card": nxt,
+            "time": time.time() - self.t_start, "towers": {k: list(v) for k, v in self.towers.items()},
+            "units": units, "perceive_ms": (time.perf_counter() - t0) * 1000, "cal": cal,
+        }
+
+
+def draw_perception(img, p, fps=None):
+    out = img.copy()
+    cal = p["cal"]
+    for u in p["units"]:
+        x0, y0, x1, y1 = map(int, u["box"])
+        color = (255, 160, 0) if u["side"] == "my" else (0, 0, 255)
+        cv2.rectangle(out, (x0, y0), (x1, y1), color, 2)
+        cv2.putText(out, f"{u['card']} ({u['x']:.0f},{u['y']:.0f})", (x0, y0 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1)
+    for s, (c, sc) in enumerate(zip(p["hand"], p["hand_scores"])):
+        x, y = map(int, cal.hand[s])
+        cv2.putText(out, f"{c or '?'} {sc:.2f}", (x - 40, y - int(cal.card_h / 2) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+    lines = [f"elixir {p['elixir']:.1f}", f"next {p['next_card']}", f"t {p['time']:.0f}s",
+             f"towers me {['%.2f' % v for v in p['towers']['my']]}", f"enemy {['%.2f' % v for v in p['towers']['enemy']]}",
+             f"units {len(p['units'])}  perceive {p['perceive_ms']:.0f} ms"]
+    if fps is not None:
+        lines.append(f"FPS {fps:.1f}")
+    for i, ln in enumerate(lines):
+        cv2.putText(out, ln, (10, 30 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
+        cv2.putText(out, ln, (10, 30 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
+    return out

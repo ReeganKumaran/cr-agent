@@ -1,0 +1,220 @@
+{
+ "card_ids": [
+  "knight",
+  "archers",
+  "firecracker",
+  "magic-archer",
+  "giant",
+  "musketeer",
+  "mini-pekka",
+  "skeletons",
+  "wizard",
+  "witch",
+  "hog-rider",
+  "balloon",
+  "baby-dragon",
+  "gargoyles",
+  "bats",
+  "minions",
+  "skeleton-army",
+  "executioner",
+  "electro-wizard",
+  "ice-wizard",
+  "princess",
+  "mega-knight",
+  "royal-giant",
+  "valkyrie",
+  "prince",
+  "pekka",
+  "cannon",
+  "tombstone",
+  "elixir-collector",
+  "fireball",
+  "arrows",
+  "zap",
+  "rage",
+  "freeze"
+ ],
+ "card_meta": {
+  "knight": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Knight"
+  },
+  "archers": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Archers"
+  },
+  "firecracker": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Firecracker"
+  },
+  "magic-archer": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Magic Archer"
+  },
+  "giant": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Giant"
+  },
+  "musketeer": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Musketeer"
+  },
+  "mini-pekka": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Mini P.E.K.K.A"
+  },
+  "skeletons": {
+   "cost": 1,
+   "kind": "troop",
+   "name": "Skeletons"
+  },
+  "wizard": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Wizard"
+  },
+  "witch": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Witch"
+  },
+  "hog-rider": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Hog Rider"
+  },
+  "balloon": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Balloon"
+  },
+  "baby-dragon": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Baby Dragon"
+  },
+  "gargoyles": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Gargoyles"
+  },
+  "bats": {
+   "cost": 2,
+   "kind": "troop",
+   "name": "Bats"
+  },
+  "minions": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Minions"
+  },
+  "skeleton-army": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Skeleton Army"
+  },
+  "executioner": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Executioner"
+  },
+  "electro-wizard": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Electro Wizard"
+  },
+  "ice-wizard": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Ice Wizard"
+  },
+  "princess": {
+   "cost": 3,
+   "kind": "troop",
+   "name": "Princess"
+  },
+  "mega-knight": {
+   "cost": 7,
+   "kind": "troop",
+   "name": "Mega Knight"
+  },
+  "royal-giant": {
+   "cost": 6,
+   "kind": "troop",
+   "name": "Royal Giant"
+  },
+  "valkyrie": {
+   "cost": 4,
+   "kind": "troop",
+   "name": "Valkyrie"
+  },
+  "prince": {
+   "cost": 5,
+   "kind": "troop",
+   "name": "Prince"
+  },
+  "pekka": {
+   "cost": 7,
+   "kind": "troop",
+   "name": "P.E.K.K.A"
+  },
+  "cannon": {
+   "cost": 3,
+   "kind": "building",
+   "name": "Cannon"
+  },
+  "tombstone": {
+   "cost": 3,
+   "kind": "building",
+   "name": "Tombstone"
+  },
+  "elixir-collector": {
+   "cost": 6,
+   "kind": "building",
+   "name": "Elixir Collector"
+  },
+  "fireball": {
+   "cost": 4,
+   "kind": "spell",
+   "name": "Fireball"
+  },
+  "arrows": {
+   "cost": 3,
+   "kind": "spell",
+   "name": "Arrows"
+  },
+  "zap": {
+   "cost": 2,
+   "kind": "spell",
+   "name": "Zap"
+  },
+  "rage": {
+   "cost": 2,
+   "kind": "spell",
+   "name": "Rage"
+  },
+  "freeze": {
+   "cost": 4,
+   "kind": "spell",
+   "name": "Freeze"
+  }
+ },
+ "default_deck": [
+  "knight",
+  "archers",
+  "giant",
+  "fireball",
+  "musketeer",
+  "mini-pekka",
+  "baby-dragon",
+  "arrows"
+ ]
+}

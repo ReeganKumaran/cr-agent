@@ -1,0 +1,3 @@
+[submodule "vendor/tamoura"]
+	path = vendor/tamoura
+	url = https://github.com/Tamoura/clash-royale-clone

@@ -1,0 +1,100 @@
+# Clash of Royals (thanni lorry)
+
+*cr-agent*: a small deep-learning agent that plays Clash Royale in real time on an Android phone or emulator.
+The **policy is trained from random weights** in a headless simulator, first by imitating the
+simulator's built-in bot, then with PPO and self-play. It has about 0.85 M parameters.
+No pre-trained gameplay or policy weights are used anywhere.
+
+> **Use only Training Camp or Friendly Battles, on a secondary account.** Automating the game
+> can break Supercell's Terms of Service.
+
+## Results so far
+
+Each eval is 200 fixed-seed games against the simulator's built-in bot, with the same deck on both sides. At 200 games a win rate is accurate to about ±3.5 points.
+
+| Policy | Win rate vs bot |
+|---|---|
+| Random legal actions | 0% (0/200) |
+| Model at random init (epoch 0) | 0% |
+| Teacher: the built-in bot mirrored onto our side | 44.5% |
+| After imitation, epoch 1 → 4 | 46.0% → **50.0%** |
+| After PPO | see `runs/metrics.jsonl` (training in progress) |
+
+Speed: about 120 headless games per second on an Apple M5, with 8 Node workers.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `vendor/tamoura/` | Simulator, **unmodified** clone of [Tamoura/clash-royale-clone](https://github.com/Tamoura/clash-royale-clone) (no license, used as-is for research; all credit to its author) |
+| `sim/server.ts` | JSON-lines server running N parallel battles (run via `tsx`) |
+| `sim/env.py` | Vectorized Python env (multi-process Node workers) |
+| `agent/model.py` | Board-as-tokens transformer policy (d=128, 3 layers, 4 heads) |
+| `agent/train_bc.py` | Imitation of the built-in bot (mirrored onto our side) |
+| `agent/train_ppo.py` | PPO with action masking, KL toward the BC policy, then self-play |
+| `live/` | ADB device, calibration, perception, live play |
+| `dashboard/app.py` | Streamlit dashboard (`runs/metrics.jsonl`, `runs/live.jsonl`) |
+| `tests/` | pytest: masks, determinism, teacher legality, live-mask == sim-mask |
+
+## Quick start
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install torch numpy opencv-python pillow adbutils ultralytics streamlit pytest
+npm install                                 # tsx for the sim server
+(cd vendor/tamoura && npm ci)
+.venv/bin/python -m pytest -q tests
+.venv/bin/python -m sim.bench_random        # random policy vs bot (expect ~0% wins)
+.venv/bin/python -m agent.train_bc          # 20k teacher games -> BC policy
+.venv/bin/python -m agent.train_ppo         # PPO vs bot, then self-play
+.venv/bin/streamlit run dashboard/app.py
+```
+
+## Simulator interface
+
+- One step is 0.5 s, i.e. 15 ticks at 1/30 s.
+- The player side is the agent. The enemy is the built-in bot, or a frozen past policy (self-play).
+- **Observation** (399 floats):
+  - 64 entity tokens, each `[type, side, x/18, y/32, hp fraction, valid]`. Towers come first.
+  - Globals: elixir, time, overtime, elixir multiplier, 6 tower HP fractions, 4 hand cards, the next card.
+  - The enemy's view is y-mirrored, so every policy sees itself at the bottom.
+- **Actions** (2305): `0` = wait, else `1 + slot*576 + row*18 + col`. A tile's centre is `(col+.5, row+.5)`.
+- **Legal mask**: from the sim's own `checkDeploy`, plus affordability. Grids are cached per tower state.
+- **Reward**: +1 for a win, −1 for a loss, plus 0.5 × the change in tower-damage difference.
+- Each deck is shuffled with a seed. The vendored sim deals the hand in deck order, so this adds variety. The same seeds always give identical games.
+- **Teacher**: the bot is hard-wired to the enemy side. To get its move for our side, we run it on a y-flipped deep copy of the battle and read back the card and position. The real battle is never touched, and the vendor code is unchanged.
+
+## Model
+
+- Tokens: `[CLS, STATE, HAND×4, NEXT, UNIT×64]`.
+- **Gate head** (5 outputs: wait + 4 slots): a wait logit, plus a pointer from CLS to the hand tokens.
+- **Tile head** (18×32): 576 learned tile queries plus the chosen card. They cross-attend to the board tokens.
+- **Value head**: reads a detached CLS.
+- **Decoding** is split: play-vs-wait at temperature 0.1 (near-greedy), card and tile at 0.3. PPO scores actions under the same tempered distribution it samples from.
+
+Ideas borrowed (MIT) from [hastylmao/Hasty-CR](https://github.com/hastylmao/Hasty-CR) `tools/league/model.py`:
+board-as-tokens policy, card pointer + wait logit, 18×32 tile head, detached value head, and split
+play/wait vs card decoding. No code or weights from it are used.
+
+## Perception (real screen → same observation)
+
+- **Elixir**: purple-pixel fraction along the calibrated bar.
+- **Hand**: template matching against crops you capture once (`live/capture_templates.py`).
+- **Next card**: inferred from your 8-card deck and the play cycle.
+- **Units**: a **YOLOv8n detector**, trained on a Roboflow Clash Royale dataset (`live/train_yolo.py`).
+  - This is a **perception model** (pixels → boxes). It makes no decisions.
+  - By default it starts from Ultralytics' COCO-pretrained `yolov8n.pt` (generic object detection). `--init scratch` trains it from random weights instead.
+- **Tower HP**: rough, from the width of the coloured health bar.
+
+Use the deck the agent trained with, so the sim matches the real game:
+**Knight, Archers, Giant, Fireball, Musketeer, Mini P.E.K.K.A, Baby Dragon, Arrows.**
+
+## Live play
+
+```bash
+.venv/bin/python -m live.device                 # adb check + capture latency
+.venv/bin/python -m live.calibrate              # click 4 arena corners, 4 hand slots, elixir ends
+.venv/bin/python -m live.capture_templates      # label hand-card crops once
+.venv/bin/python -m live.preview                # perception overlay + FPS
+.venv/bin/python -m live.play --ckpt checkpoints/ppo/final.pt --dry-run
+.venv/bin/python -m live.play --ckpt checkpoints/ppo/final.pt          # taps for real
+```
