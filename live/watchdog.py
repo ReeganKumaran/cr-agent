@@ -44,7 +44,9 @@ REF_W, REF_H = 1080, 2460  # the launcher.json regions were measured on a 1080x2
 # where to tap relative to the template's top-left corner
 LCFG = json.loads((ROOT / "config" / "launcher.json").read_text())
 REGIONS = dict(LCFG["templates"])
-REGIONS.update({"menu_icon": [935, 274, 1031, 370], "play_review_not_now": [60, 2188, 510, 2303], "popup_close": [420, 2313, 660, 2393]})
+REGIONS.update({"menu_icon": [935, 274, 1031, 370], "play_review_not_now": [60, 2188, 510, 2303], "popup_close": [420, 2313, 660, 2393],
+                # the Battle tab icon slides sideways depending on which tab is open: search the whole bar
+                "nav_battle_tab": [20, 2305, 1060, 2415]})
 TAP_OFFSET = {"training_confirm": (735 - 190, 1440 - 1195)}
 
 
@@ -107,7 +109,11 @@ class Phone:
         self.matches = 0
         self.was_in_battle = False
         pf = ROOT / "checkpoints" / "phone" / "final.pt"
-        self.model_t = pf.stat().st_mtime if pf.exists() and ckpt.endswith("phone/final.pt") else 0
+        # a running agent was started on the newest model already: don't restart it just because the
+        # watchdog itself restarted; only a model promoted from now on triggers a switch
+        self.model_t = pf.stat().st_mtime if pf.exists() else 0
+        if pf.exists():
+            self.ckpt = str(pf.relative_to(ROOT))
 
     def tap(self, xy, what):
         adb("shell", "input", "tap", str(xy[0]), str(xy[1]), serial=self.s)
@@ -156,7 +162,23 @@ class Phone:
         (CAL_DIR / f"{self.s}.json").write_text(json.dumps(new, indent=1))
         self.cal = Calibration(new)
         log(self.s, f"screen {old} -> {w}x{h}: recalibrated, {how}")
-        self.restart_agent("calibration changed")
+        if self.cal.d.get("note", "").startswith("provisional"):
+            self.stop_agent("calibration is provisional until the next battle; no taps until then")
+        else:
+            self.restart_agent("calibration changed")
+
+    def stop_agent(self, why):
+        pid = _alive(self.rd / "live.pid")
+        if not pid:
+            return
+        log(self.s, f"STOP agent: {why}")
+        (self.rd / "live.stop").touch()
+        t = time.time()
+        while _alive(self.rd / "live.pid") and time.time() - t < 5:
+            time.sleep(0.2)
+        if _alive(self.rd / "live.pid"):
+            os.kill(pid, signal.SIGKILL)
+        (self.rd / "live.pid").unlink(missing_ok=True)
 
     def check(self):
         # 0. provisional calibration (new phone): drive the menus, calibrate exactly at the first battle,
@@ -186,10 +208,16 @@ class Phone:
         lr = st.get("last_result")
         if lr and lr.get("ts") != getattr(self, "last_result_ts", None):
             if getattr(self, "last_result_ts", "unset") != "unset":
-                log(self.s, f"RESULT {lr['result']} {lr.get('crowns_my')}-{lr.get('crowns_enemy')} (match saved for training)")
+                tag = "random-move CONTROL, not recorded" if lr.get("baseline") == "random" else "match saved for training"
+                log(self.s, f"RESULT {lr['result']} {lr.get('crowns_my')}-{lr.get('crowns_enemy')} ({tag})")
             self.last_result_ts = lr.get("ts")
         elif not hasattr(self, "last_result_ts"):
             self.last_result_ts = lr.get("ts") if lr else None
+        if st.get("screen", "").startswith("real-player match"):  # the agent refuses to play people
+            if time.time() - getattr(self, "pvp_note_t", 0) > 120:
+                log(self.s, "NEEDS YOU: a match against a REAL player is on screen; the agent is idle and won't play it")
+                self.pvp_note_t = time.time()
+            return
         # 2. in a battle: the agent's job, unless it has stopped acting
         if st.get("in_battle"):
             if not self.was_in_battle:
@@ -229,8 +257,29 @@ class Phone:
                 break
             time.sleep(2.5)
 
+    def ensure_game(self) -> bool:
+        """Clash Royale in front? If another app or the home screen is showing, open the game
+        (at most every 30 s). Returns True if the game is (now) in front."""
+        focus = adb("shell", "dumpsys", "window", serial=self.s)
+        line = next((ln for ln in focus.splitlines() if "mCurrentFocus" in ln), "")
+        if "com.supercell.clashroyale" in line or "=null" in line:  # null: mid-transition, leave it
+            return True
+        if time.time() - getattr(self, "launch_t", 0) < 30:
+            return False
+        self.launch_t = time.time()
+        if "com.supercell.clashroyale" not in adb("shell", "pm", "list", "packages", "com.supercell.clashroyale", serial=self.s):
+            if time.time() - getattr(self, "not_installed_t", 0) > 600:  # say it once every 10 min, not every check
+                log(self.s, "NEEDS YOU: Clash Royale is not installed on this phone")
+                self.not_installed_t = time.time()
+            return False
+        adb("shell", "am", "start", "-n", LCFG["activity"], serial=self.s)
+        log(self.s, f"opened Clash Royale (was showing {line.strip()[-60:]})")
+        return False
+
     def menu_step(self) -> bool:
         """One recognised menu action. Returns True if it tapped something (call again), False to wait."""
+        if not self.ensure_game():
+            return False
         img = self.cap.grab()
         c = self.cal if tuple(self.cal.size) == (img.shape[1], img.shape[0]) else self.cal.scaled_to(img.shape[1], img.shape[0])
         ss = screen_state(img, c, None)
@@ -287,7 +336,7 @@ class Phone:
 _cal_note: dict[str, float] = {}
 
 
-REF_CAL_PATH = ROOT / "config" / "calibration" / "ecb9a5f5.json"
+REF_CAL_PATH = ROOT / "config" / "calibration" / "reference_1080x2460.json"
 
 
 def try_autocal(serial) -> bool:
@@ -340,13 +389,16 @@ def main():
             p = phones[s]
             if a.max_matches and p.matches >= a.max_matches:
                 continue
+            if (DEV_RUNS / s / "hold").exists():  # someone is working this phone's menus by hand
+                continue
             try:
                 p.check()
             except Exception as e:
                 log(s, f"check failed: {e!r}")
         for s in [s for s in phones if s not in serials]:
             log(s, "phone disconnected")
-            phones.pop(s)
+            # its agent would keep acting on the last video frame; stop it, a fresh one starts on reconnect
+            phones.pop(s).stop_agent("phone disconnected")
         time.sleep(max(0.0, a.every - (time.time() - t0)))
     STOP.unlink(missing_ok=True)
     print("watchdog stopped")

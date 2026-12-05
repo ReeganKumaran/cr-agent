@@ -1,4 +1,21 @@
 {
- "ecb9a5f5": {"name": "Redmi 13 5G", "deck": "knight,archers,giant,fireball,musketeer,mini-pekka,minions,arrows"},
- "bcf75895": {"name": "OnePlus CPH2613", "deck": "knight,archers,giant,fireball,musketeer,mini-pekka,goblin-hut,arrows"}
+ "ecb9a5f5": {
+  "name": "Redmi 13 5G",
+  "deck": "knight,archers,giant,fireball,musketeer,mini-pekka,minions,arrows",
+  "mode": "friendly_pvp"
+ },
+ "bcf75895": {
+  "name": "OnePlus CPH2613",
+  "deck": "knight,archers,giant,fireball,musketeer,mini-pekka,goblin-hut,arrows",
+  "mode": "friendly_pvp"
+ },
+ "RZGYC1CPTND": {
+  "name": "Samsung SM-E176B",
+  "mode": "friendly_pvp"
+ },
+ "RZCX904D1QV": {
+  "name": "Samsung (5th phone)",
+  "mode": "training_camp_only",
+  "note": "user: single Training Camp matches only, no friendly/PvP"
+ }
 }

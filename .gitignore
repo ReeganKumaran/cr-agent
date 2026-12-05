@@ -33,3 +33,6 @@ runs/final_eval.json
 deck_assets/
 !training_evidence/logs/
 .~lock.*#
+
+# per-phone runtime output (decision logs, frames, pids): large and changes every second
+runs/devices/

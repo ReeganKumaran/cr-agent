@@ -72,41 +72,77 @@ def phone_dirs() -> dict[str, Path]:
     """Every agent that has published state: the single-phone default (runs/) plus one folder per
     phone started by `python -m live.fleet start` (runs/devices/<serial>/)."""
     out = {}
-    if LIVE_STATE.exists():
-        out["Main phone (runs/)"] = ROOT / "runs"
+    def fresh(p: Path) -> bool:  # only list agents that published in the last minute
+        try:
+            return time.time() - json.loads(p.read_text()).get("ts", 0) < 60
+        except Exception:
+            return False
     try:
         names = json.loads((ROOT / "config" / "devices.json").read_text())
     except Exception:
         names = {}
     for d in sorted(DEV_RUNS.glob("*")) if DEV_RUNS.exists() else []:
-        if (d / "live_state.json").exists():
+        if fresh(d / "live_state.json"):
             out[f"{names.get(d.name, {}).get('name', d.name)} ({d.name})"] = d
+    if fresh(LIVE_STATE):
+        out["Main phone (runs/)"] = ROOT / "runs"
     return out
+
+
+def connected_serials() -> set[str]:
+    """Phones adb can talk to right now (state 'device'); cached for 3 s."""
+    now = time.time()
+    cache = st.session_state.setdefault("_adb_cache", {"t": 0.0, "s": set()})
+    if now - cache["t"] > 3:
+        try:
+            out = subprocess.run(["adb", "devices"], capture_output=True, text=True, timeout=3).stdout
+            cache["s"] = {ln.split()[0] for ln in out.splitlines()[1:] if ln.strip().endswith("device")}
+        except Exception:
+            pass
+        cache["t"] = now
+    return cache["s"]
 
 
 @st.fragment(run_every=2.0)
 def fleet_overview():
-    dirs = phone_dirs()
-    if len(dirs) < 2:
-        return
-    rows = []
-    for label, d in dirs.items():
+    """Every connected phone's live screen side by side. A phone shows only while adb sees it and
+    its agent is publishing; unplug it and its tile disappears."""
+    live = connected_serials()
+    phones = []
+    for label, d in phone_dirs().items():
+        if d.parent != DEV_RUNS or d.name not in live:
+            continue
         try:
             stt = json.loads((d / "live_state.json").read_text())
         except Exception:
             continue
-        age = time.time() - stt.get("ts", 0)
-        rows.append({"Phone": label, "Agent": "running" if age <= 3 else f"stopped {age:.0f} s ago", "Screen": stt.get("screen"),
-                     "Battle time (s)": round(stt.get("battle_t") or 0), "Elixir": stt.get("elixir"),
-                     "Hand": ", ".join(card_name(c) for c in stt.get("hand") or []), "Last move": card_name(stt.get("card")) if stt.get("action") else "wait"})
-    st.subheader("All phones")
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+        if time.time() - stt.get("ts", 0) <= 5 and stt.get("stream"):
+            phones.append((label, d.name, stt))
+    st.subheader(f"All phones, live ({len(phones)} connected)")
+    if not phones:
+        st.info("No phone is connected and playing right now. Plug one in (USB debugging allowed); the watchdog starts it.")
+        return
+    cols = st.columns(len(phones))
+    for col, (label, serial, stt) in zip(cols, phones):
+        with col:
+            st.markdown(f"**{label}**")
+            # the <img> keeps the same src while the agent runs, so Streamlit leaves it alone and the
+            # browser keeps the MJPEG stream playing; only the text below refreshes
+            st.markdown(f'<img src="{stt["stream"]}/phone?pid={stt.get("pid")}" style="width:100%;max-width:300px;'
+                        f'aspect-ratio:9/19.5;object-fit:contain;background:#000;border-radius:8px" alt="{serial} live screen">',
+                        unsafe_allow_html=True)
+            lr = stt.get("last_result")
+            last = f"{lr['result']} {lr.get('crowns_my')}-{lr.get('crowns_enemy')}" if lr else "none yet"
+            move = f"{card_name(stt.get('card'))}" if stt.get("action") else "wait"
+            st.caption(f"{stt.get('screen')} · {round(stt.get('battle_t') or 0)} s · elixir {stt.get('elixir', 0):.0f} · "
+                       f"last move: {move} · last result: {last}")
 
 
 @st.fragment(run_every=1.0)
 def live_phone_view():
     st.subheader("Live phone view")
-    d = phone_dirs().get(st.session_state.get("phone_pick"), ROOT / "runs")
+    dirs = phone_dirs()
+    d = dirs.get(st.session_state.get("phone_pick")) or next(iter(dirs.values()), ROOT / "runs")
     LIVE_STATE, LIVE_FRAME, LIVE_STOP = d / "live_state.json", d / "live_frame.jpg", d / "live.stop"
     b1, b2, b3 = st.columns([1, 1, 4])
     if b1.button("Start match", type="primary", help="Opens Clash Royale on the phone, starts a training match and lets the agent play it"):
@@ -219,7 +255,7 @@ st.title("cr-agent: Clash Royale agent from random weights")
 st.caption("Policy: 0.85M-param transformer, random init → imitation of the built-in bot → PPO. Eval = 200 fixed-seed games vs the built-in bot.")
 
 fleet_overview()
-if len(phone_dirs()) > 1:
+if len(phone_dirs()) >= 1:
     st.selectbox("Phone to watch", list(phone_dirs()), key="phone_pick")
 live_phone_view()
 st.divider()

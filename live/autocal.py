@@ -20,7 +20,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 REF_IMG = ROOT / "training_evidence" / "images" / "calibration" / "phone_battle.png"
-REF_CAL = ROOT / "config" / "calibration" / "ecb9a5f5.json"
+REF_CAL = ROOT / "config" / "calibration" / "reference_1080x2460.json"  # never written by tools
 OUT_DIR = ROOT / "config" / "calibration"
 
 

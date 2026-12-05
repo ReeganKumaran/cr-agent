@@ -83,6 +83,8 @@ def start(serials, ckpt, dry_run):
                "--deck", cfg.get(s, {}).get("deck", "auto"), "--dismiss-tutorial", "--reserve", "0",
                "--run-dir", str(rd.relative_to(ROOT)), "--calibration", str(cal.relative_to(ROOT)),
                "--stream-port", str(8510 + i), "--scrcpy-port", str(27210 + i)] + (["--dry-run"] if dry_run else [])
+        if cfg.get(s, {}).get("baseline") == "random":  # control experiment, never recorded for training
+            cmd += ["--baseline", "random", "--no-record"]
         rd.mkdir(parents=True, exist_ok=True)
         log = open(ROOT / "logs" / f"live_{s}.log", "a")
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)

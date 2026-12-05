@@ -177,6 +177,22 @@ def publish(view, state):
     os.replace(tmp, LIVE_STATE)
 
 
+_PVP_TPL = cv2.imread(str(Path(__file__).resolve().parent.parent / "templates" / "ui" / "pvp_emote.png"))
+
+
+def pvp_score(img) -> float:
+    """How strongly the bottom-left corner shows the emote button of a match against a real player."""
+    if _PVP_TPL is None:
+        return 0.0
+    h, w = img.shape[:2]
+    s = w / 1080
+    t = cv2.resize(_PVP_TPL, None, fx=s, fy=s) if abs(s - 1) > 0.01 else _PVP_TPL
+    roi = img[int(h * 0.80):h, 0:int(w * 0.25)]
+    if roi.shape[0] < t.shape[0] or roi.shape[1] < t.shape[1]:
+        return 0.0
+    return float(cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED).max())
+
+
 def agents_for(serial: str) -> list[int]:
     """PIDs of live.play processes driving this phone (from the process list, not pid files)."""
     import subprocess
@@ -201,6 +217,10 @@ def main():
     ap.add_argument("--stream-port", type=int, default=STREAM_PORT, help="MJPEG port for this phone's dashboard view")
     ap.add_argument("--scrcpy-port", type=int, default=27199, help="local port for this phone's scrcpy video")
     ap.add_argument("--calibration", help="calibration json for this phone (default config/calibration.json)")
+    ap.add_argument("--baseline", choices=["model", "random"], default="model",
+                    help="random = control experiment: random legal moves instead of the policy (use with --no-record)")
+    ap.add_argument("--random-play-rate", type=float, default=0.05,
+                    help="chance per decision (~10 Hz) that the random baseline plays a card (0.05 = about one play per 2 s)")
     ap.add_argument("--no-record", action="store_true", help="don't save matches to data/phone/ for train_phone.py")
     ap.add_argument("--reserve", type=float, default=0.0,
                     help="hand-written guard, not learned: keep this much elixir after a play unless it is an emergency "
@@ -249,6 +269,7 @@ def main():
     from live.watchdog import Screens
     result_ok = Screens()
     last_result = None
+    battle_steps = 0  # policy decisions since the last result (gates result reading, with or without recording)
     print(f"policy {a.ckpt} ({meta}), capture={cap.name}, mode={'DRY-RUN' if a.dry_run else 'LIVE'}; press c at battle start")
     try:
         while True:
@@ -272,12 +293,18 @@ def main():
             # With a card selected the game tints the river red (no-deploy zone), so the river check
             # alone can fail mid-battle: an elixir bar plus a recognised hand card is also a battle.
             in_battle = scr["hud"] and (scr["arena"] or any(c is not None for c in p["hand"]))
+            # Never play against real people: a real-player match (ladder, Quickplay, friendly) shows an
+            # emote button where Training Camp shows its exit X. Then the agent stays idle: no taps, no recording.
+            real_match = in_battle and pvp_score(img) >= 0.7
+            if real_match:
+                in_battle = False
             # The agent stays up between matches, so restart the battle clock (and tower / deck
             # memory) whenever a battle screen appears after 8+ seconds of menus.
             if scr["arena"] or scr["dialog"] or in_battle:
                 if time.time() - last_on_battle_screen > 8:
                     if rec and rec.active:  # the previous match ended without a readable result screen
                         rec.end(None)
+                    battle_steps = 0
                     per.reset_clock()
                     p["time"], p["towers"] = 0.0, {k: list(v) for k, v in per.towers.items()}
                 last_on_battle_screen = time.time()
@@ -311,6 +338,11 @@ def main():
                 obs_t, mask_t = torch.from_numpy(obs)[None], torch.from_numpy(mask)[None]
                 a_t, q, c = policy.act(obs_t, mask_t, **EVAL_TEMPS)
                 action, probs, conf = int(a_t[0]), q[0].numpy(), float(c[0])
+                if a.baseline == "random":  # control experiment: same loop, random legal moves instead of the model
+                    legal = np.flatnonzero(mask[1:]) + 1
+                    play = len(legal) and np.random.rand() < a.random_play_rate
+                    action = int(np.random.choice(legal)) if play else 0
+                    probs, conf = np.array([0.0 if play else 1.0, 0, 0, 0, 0]), 0.0
             t_model = time.perf_counter()
             tapped = False
             skip_reason = None
@@ -345,16 +377,19 @@ def main():
                     last_action_t = time.time()
             if rec and obs_t is not None:
                 rec.step(obs, mask, action, tapped, p["time"])
-            if rec and rec.active and rec.n_steps >= 300 and not in_battle:  # a real match is ~1500+ decisions
+            if obs_t is not None:
+                battle_steps += 1
+            if battle_steps >= 300 and not in_battle:  # a real match is ~1500+ decisions
                 # read the result only once the OK button is up: before that the crowns are still
                 # flying in, and their glow can look like the "Winner!" text
                 r = results.update(img) if result_ok.find(img, "result_ok")[0] >= 0.8 else None
                 if r:
-                    path = rec.end(r["result"], r["crowns_my"], r["crowns_enemy"])
+                    path = rec.end(r["result"], r["crowns_my"], r["crowns_enemy"]) if rec and rec.active else None
                     if path:  # keep the exact frame the result was read from, so labels can be audited
                         cv2.imwrite(str(Path(path).with_suffix(".jpg")), img, [cv2.IMWRITE_JPEG_QUALITY, 70])
-                    last_result = dict(r, ts=time.time())
-                    print(f"RESULT {r['result']} {r['crowns_my']}-{r['crowns_enemy']}  saved {path}", flush=True)
+                    last_result = dict(r, ts=time.time(), baseline=a.baseline)
+                    battle_steps = 0
+                    print(f"RESULT {r['result']} {r['crowns_my']}-{r['crowns_enemy']} ({a.baseline})  saved {path}", flush=True)
             t_end = time.perf_counter()
             lat = (t_end - t0) * 1000
             row = {
@@ -363,7 +398,7 @@ def main():
                 "p_play": float(1 - probs[0]), "tile_conf": conf, "elixir": p["elixir"], "hand": p["hand"],
                 "units": len(p["units"]), "tapped": tapped, "dry_run": a.dry_run, "skip": skip_reason,
                 "enemy_my_half": n_enemy_my_half, "enemy_deepest_row": round(deepest_enemy, 1),
-                "in_battle": in_battle, "screen": "battle" if in_battle else "dialog" if scr["dialog"] else "arena, no cards" if scr["arena"] else "not in a battle",
+                "in_battle": in_battle, "screen": "real-player match: agent idle" if real_match else "battle" if in_battle else "dialog" if scr["dialog"] else "arena, no cards" if scr["arena"] else "not in a battle",
                 "latency_ms": {"capture": (t_cap - t0) * 1000, "perceive": (t_per - t_cap) * 1000,
                                "model": (t_model - t_per) * 1000, "act": (t_end - t_model) * 1000, "total": lat},
             }
